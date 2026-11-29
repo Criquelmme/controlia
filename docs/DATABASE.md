@@ -1,49 +1,74 @@
-# Esquema de la base de datos
+# Base de datos
 
-## Modelo que utiliza la aplicación
+## `public.shops`
 
-La implementación guarda una tienda como un documento atómico. Los clientes, variantes, pedidos y pagos no son tablas independientes: son registros dentro de `shops.data`. Esto permite confirmar en una sola escritura el stock, las reservas, las entregas, las devoluciones y los reembolsos, con control de versión para dos dispositivos simultáneos.
+Una fila por propietario; la tienda es un documento JSONB atómico.
 
-| Columna | Supabase / PostgreSQL | Descripción |
+| Columna | Tipo | Descripción |
 |---|---|---|
-| `owner` | `uuid`, clave primaria y referencia a `auth.users(id)` | Identificador del propietario autenticado |
-| `version` | `integer`, obligatorio | Versión de la tienda para evitar escrituras concurrentes perdidas |
-| `data` | `jsonb`, obligatorio | Documento `Shop` definido en `app/domain.ts` |
-| `updated_at` | `timestamptz`, obligatorio | Fecha de la última actualización, asignada por PostgreSQL |
+| `owner` | `uuid` PK → `auth.users(id)` | Propietario |
+| `version` | `integer` | Versión para escrituras concurrentes |
+| `data` | `jsonb` | Documento `Shop` |
+| `updated_at` | `timestamptz` | Asignado por PostgreSQL |
 
-El SQL ejecutable está en [`supabase/migrations/20261023000100_initial_shop.sql`](../supabase/migrations/20261023000100_initial_shop.sql). `auth.users` es una tabla administrada por Supabase: no hay que crearla ni guardar contraseñas en `shops`.
+La API lee y escribe con la service role; los usuarios autenticados solo pueden leer su fila por RLS. No hay políticas de escritura para `authenticated`.
 
-RLS permite a un usuario autenticado leer únicamente la fila cuyo `owner` coincide con `auth.uid()`. `anon` no tiene acceso. Los usuarios autenticados no tienen permisos de escritura directa: las modificaciones pasan por la API, que verifica la identidad y las reglas de negocio. Para cuentas colaboradoras, Supabase conserva el UUID del propietario en `app_metadata.shop_owner`; la API usa ese dato administrado por servidor para leer y escribir el documento compartido. Solo la cuenta propietaria puede crear cuentas adicionales. El cliente privilegiado utiliza una clave solo de servidor y siempre filtra por el propietario verificado. Un trigger exige que cada actualización incremente exactamente una versión e impide cambiar el propietario.
+## Documento `Shop`
 
-## Registros dentro del documento
+```ts
+{
+  schemaVersion: 2,
+  settings: {
+    businessName, taxId, phone, email, address,
+    currency: 'CLP', timezone: 'America/Santiago'
+  },
+  categories: Category[],
+  suppliers: Supplier[],
+  stores: Store[],
+  clients: Client[],
+  variants: Variant[],
+  orders: Order[],
+  supplies: Supply[],
+  movements: Movement[],
+  priceChanges: PriceChange[],
+  operations: string[]
+}
+```
 
-| Colección / registro | Campos |
+| Colección | Campos principales |
 |---|---|
-| `clients[]` | `id`, `name`, `phone`, `notes`, `createdAt?` |
-| `variants[]` | `id`, `name`, `size`, `color`, `price`, `stock`, `purchasePrice?`, `profitPercent?` |
-| `orders[]` | `id`, `number`, `clientId`, `lines`, `total`, `notes`, `createdAt`, `status`, `deliveredAt?`, `deliveries?`, `cancelledAt?`, `paymentMode`, `method`, `dueDate`, `paidAt?`, `paymentMethod?`, `paymentReference?`, `dueHistory`, `refunds?` |
-| `orders[].lines[]` | `variantId`, `name`, `size`, `color`, `price`, `quantity`, `reserved`, `delivered?` |
-| `orders[].deliveries[]` | `id`, `at`, `lines[]` con `variantId` y cantidad entregada en ese evento |
-| `orders[].refunds[]` | `id`, `at`, líneas devueltas con cantidad y si se reingresaron al inventario, importe, método, referencia y motivo |
-| `orders[].dueHistory[]` | `from`, `to`, `at` |
-| `supplies[]` | `id`, `orderId`, `variantId`, `quantity`, `received`, `eta`, `createdAt`, `cancelled?` |
+| `categories[]` | `id`, `name`, `attributes[]`, `active`, `createdAt` |
+| `suppliers[]` | `id`, `name`, `contactName`, `phone`, `email`, `address`, `taxId`, `website`, `paymentTerms`, `leadTimeDays`, `notes`, `active`, `lat`, `lng`, `accuracy`, `geoUpdatedAt` |
+| `stores[]` | `id`, `name`, `address`, `commune`, `city`, `lat`, `lng`, `phone`, `email`, `hours`, `notes`, `isDefault`, `active` |
+| `clients[]` | `id`, `name`, `phone`, `email`, `address`, `taxId`, `notes`, `createdAt` |
+| `variants[]` | `id`, `name`, `categoryId`, `supplierId`, `attributes[]`, `size?`, `color?`, `sku`, `barcode`, `unit`, `price`, `purchasePrice`, `profitPercent`, `priceMode`, `stock`, `minStock`, `active` |
+| `orders[]` | `id`, `number`, `clientId`, `lines[]`, `total`, `status`, `paymentMode`, `method`, `dueDate`, `paidAt`, `deliveries[]`, `refunds[]`, `dueHistory[]` |
+| `supplies[]` | `id`, `orderId`, `variantId`, `supplierId`, `unitCost`, `quantity`, `received`, `eta`, `cancelled` |
 | `movements[]` | `id`, `variantId`, `delta`, `reason`, `at`, `orderId?` |
+| `priceChanges[]` | `id`, `at`, `mode`, `rounding`, `items[]` (precio y margen anterior/nuevo) |
 
-Para nuevas prendas, `price` se calcula en el servidor redondeando `purchasePrice * (1 + profitPercent / 100)`. Los campos de compra y margen son opcionales en el tipo de datos para conservar la compatibilidad con prendas registradas antes de esta función.
-| `operations[]` | Identificadores de solicitudes ya aplicadas, para reintentos seguros |
+Los precios son enteros CLP. Las fechas de compromiso usan `YYYY-MM-DD`; los eventos usan ISO 8601.
 
-## Relaciones y valores
+## Reglas clave
 
-- Un pedido pertenece a un cliente mediante `clientId`.
-- Cada línea de pedido referencia una variante mediante `variantId`; conserva el nombre, talla, color y precio de la venta.
-- Los encargos referencian un pedido y una variante. Los movimientos pueden referenciar el pedido que los originó.
-- `status`: `pending`, `delivered` o `cancelled`.
-- `paymentMode`: `now` o `later`; método: `cash` o `transfer`.
-- Los precios y totales son enteros CLP. `dueDate` y `eta` usan `YYYY-MM-DD`; los eventos usan fecha y hora ISO 8601.
-- El stock disponible es el stock físico menos las reservas de pedidos pendientes.
-- El pago único pertenece al pedido y se registra mediante `paidAt`, `paymentMethod` y `paymentReference`; no existe una tabla de abonos.
-- `delivered` en cada línea acumula las unidades entregadas. Un pedido continúa pendiente hasta completar todas sus líneas; cada evento de `deliveries` conserva la fecha y cantidades.
-- `refunds` registra las prendas ya entregadas y reembolsadas. El importe se calcula con los precios congelados en el pedido; las cantidades no pueden exceder lo entregado ni lo aún no devuelto. Solo las prendas marcadas aptas generan una entrada al inventario.
-- `delivered?` y `refunds?` son opcionales para conservar compatibilidad con documentos guardados antes de estas funciones; las cantidades entregadas antiguas se interpretan como cero.
+- El stock disponible es `stock - reservas de pedidos pendientes`.
+- Los pedidos reservan unidades al crearse y se asignan por antigüedad.
+- Las entregas son parciales y descuentan solo lo entregado.
+- Un pedido tiene un pago único; los reembolsos son parciales o totales.
+- Solo las devoluciones marcadas `restock` vuelven al inventario.
+- Los SKU y códigos de barras son únicos.
+- Los atributos se validan por nombre único y se migran desde `size`/`color`.
+- Proveedores y tiendas validan latitud/longitud en rango y en pares.
+- Exactamente una tienda activa puede ser la predeterminada.
+- No se archiva una categoría con productos asignados.
+- Los comandos son idempotentes por `operation.id`.
+- La versión debe incrementar exactamente uno en cada escritura.
 
-Las reglas de negocio y las validaciones están en `app/domain.ts`. Las migraciones anteriores de D1 se conservan en `drizzle/` para el modo legado `APP_BACKEND=sites`. El modo predeterminado es Supabase; no se mezclan ni migran automáticamente datos entre proveedores. Al tratarse de una tienda nueva, la base alojada empieza vacía. Antes de importar datos anteriores hay que mapear explícitamente su propietario al UUID de Supabase.
+## Migraciones
+
+1. `20261023000100_initial_shop.sql`: tabla, trigger de versión, RLS y publicación.
+2. `20261129000100_generic_catalog.sql`: backfill de las colecciones nuevas y constraint actualizado.
+
+## Tests
+
+`tests/supabase-db.test.mjs` levanta PGlite, aplica todas las migraciones y verifica RLS, versiones, inmutabilidad del propietario y rechazo de documentos inválidos.

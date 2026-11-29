@@ -1,0 +1,168 @@
+import { useQuery } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
+import { ChevronLeft, Plus, UserRound } from 'lucide-react-native';
+import { useMemo, useState } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Button, Card, EmptyState, SectionTitle } from '@/components/ui';
+import { getShop } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import { money } from '@/lib/format';
+import { colors, radius, spacing } from '@/theme';
+
+export default function ClientsScreen() {
+  const { session } = useAuth();
+  const router = useRouter();
+  const token = session?.access_token ?? '';
+  const [search, setSearch] = useState('');
+  const query = useQuery({
+    queryKey: ['shop', session?.user.id],
+    queryFn: () => getShop(token),
+    enabled: Boolean(token),
+  });
+  const shop = query.data?.shop;
+  const clients = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase();
+    return (shop?.clients ?? []).filter((client) =>
+      !term
+        ? true
+        : `${client.name} ${client.phone} ${client.email ?? ''}`
+            .toLocaleLowerCase()
+            .includes(term),
+    );
+  }, [shop, search]);
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <Pressable style={styles.back} onPress={() => router.back()}>
+          <ChevronLeft size={18} color={colors.primary} />
+          <Text style={styles.backText}>Más</Text>
+        </Pressable>
+        <SectionTitle
+          title="Clientes"
+          subtitle="Contacto, historial de pedidos y saldo pendiente."
+        />
+        <Button label="Nuevo cliente" onPress={() => router.push('/client/edit')} />
+        <TextInput
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Buscar por nombre, teléfono o correo…"
+          placeholderTextColor={colors.textMuted}
+          style={styles.search}
+        />
+
+        {clients.length ? (
+          <View style={styles.list}>
+            {clients.map((client) => {
+              const orders = (shop?.orders ?? []).filter(
+                (order) => order.clientId === client.id && order.status !== 'cancelled',
+              );
+              const pending = orders
+                .filter((order) => !order.paidAt)
+                .reduce((sum, order) => sum + order.total, 0);
+              return (
+                <Pressable
+                  key={client.id}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/client/edit',
+                      params: { id: client.id },
+                    })
+                  }>
+                  <Card style={styles.card}>
+                    <View style={styles.row}>
+                      <View style={styles.avatar}>
+                        <UserRound size={20} color={colors.primary} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.name}>{client.name}</Text>
+                        <Text style={styles.meta}>
+                          {client.phone || 'Sin teléfono'}
+                          {client.email ? ` · ${client.email}` : ''}
+                        </Text>
+                      </View>
+                      <View style={{ alignItems: 'flex-end' }}>
+                        <Text style={styles.orders}>{orders.length} pedidos</Text>
+                        <Text style={styles.pending}>{money(pending)}</Text>
+                      </View>
+                    </View>
+                  </Card>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : query.isLoading ? (
+          <EmptyState title="Cargando clientes…" text="Un momento." />
+        ) : (
+          <EmptyState
+            title={shop?.clients.length ? 'Sin coincidencias' : 'Tu comunidad empieza aquí'}
+            text={
+              shop?.clients.length
+                ? 'Prueba con otro nombre, teléfono o correo.'
+                : 'Agrega a tu primer cliente para empezar a registrar pedidos.'
+            }
+            action={
+              <Button
+                label="Agregar cliente"
+                onPress={() => router.push('/client/edit')}
+              />
+            }
+          />
+        )}
+
+        <Pressable style={styles.addRow} onPress={() => router.push('/client/edit')}>
+          <Plus size={16} color={colors.primary} />
+          <Text style={styles.addText}>Crear cliente</Text>
+        </Pressable>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.background },
+  content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
+  back: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingVertical: 4 },
+  backText: { color: colors.primary, fontWeight: '600', fontSize: 14 },
+  search: {
+    minHeight: 46,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.md,
+    color: colors.text,
+    fontSize: 15,
+  },
+  list: { gap: spacing.sm },
+  card: { gap: spacing.sm },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  avatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  name: { fontSize: 16, fontWeight: '700', color: colors.text },
+  meta: { fontSize: 13, color: colors.textMuted, marginTop: 2 },
+  orders: { fontSize: 12, color: colors.textMuted },
+  pending: { fontSize: 14, fontWeight: '700', color: colors.text, marginTop: 2 },
+  addRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: spacing.md,
+  },
+  addText: { color: colors.primary, fontWeight: '700' },
+});

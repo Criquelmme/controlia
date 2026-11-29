@@ -1,0 +1,298 @@
+import {
+  lineAttributes,
+  missing,
+  refunded,
+  type Command,
+} from '@controlia/domain';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import * as Crypto from 'expo-crypto';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { ChevronLeft, Truck, Wallet } from 'lucide-react-native';
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Badge, Button, Card, EmptyState } from '@/components/ui';
+import { getShop, sendCommand, type ShopResponse } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import { formatDate, money } from '@/lib/format';
+import { colors, spacing } from '@/theme';
+
+export default function OrderDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { session } = useAuth();
+  const token = session?.access_token ?? '';
+
+  const query = useQuery({
+    queryKey: ['shop', session?.user.id],
+    queryFn: () => getShop(token),
+    enabled: Boolean(token),
+  });
+  const shop = query.data?.shop;
+  const order = shop?.orders.find((item) => item.id === id);
+  const client = shop?.clients.find((item) => item.id === order?.clientId);
+
+  const action = useMutation({
+    mutationFn: (command: Command) => sendCommand(token, command),
+    onSuccess: (data: ShopResponse) => {
+      queryClient.setQueryData(['shop', session?.user.id], data);
+      Alert.alert('Listo', 'El pedido quedó actualizado.');
+    },
+    onError: (error) =>
+      Alert.alert(
+        'No pudimos actualizar',
+        error instanceof Error ? error.message : 'Intenta nuevamente.',
+      ),
+  });
+
+  if (!order) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <View style={styles.content}>
+          <Pressable style={styles.back} onPress={() => router.back()}>
+            <ChevronLeft size={18} color={colors.primary} />
+            <Text style={styles.backText}>Volver</Text>
+          </Pressable>
+          <EmptyState
+            title="Pedido no encontrado"
+            text="Actualiza la lista e intenta nuevamente."
+          />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const pending = order.status === 'pending';
+  const canPay = !order.paidAt && order.status !== 'cancelled';
+
+  function pay(method: 'cash' | 'transfer') {
+    action.mutate({
+      id: Crypto.randomUUID(),
+      kind: 'payment.record',
+      payload: { orderId: order!.id, method, reference: '' },
+    });
+  }
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <Pressable style={styles.back} onPress={() => router.back()}>
+          <ChevronLeft size={18} color={colors.primary} />
+          <Text style={styles.backText}>Pedidos</Text>
+        </Pressable>
+
+        <View style={styles.header}>
+          <Text style={styles.eyebrow}>
+            PEDIDO #{String(order.number).padStart(4, '0')}
+          </Text>
+          <Text style={styles.heading}>{client?.name ?? 'Cliente'}</Text>
+          <Text style={styles.meta}>
+            Creado el {formatDate(order.createdAt)} · Vence{' '}
+            {formatDate(order.dueDate)}
+          </Text>
+        </View>
+
+        <View style={styles.badges}>
+          <Badge
+            label={
+              order.status === 'cancelled'
+                ? 'Cancelado'
+                : order.status === 'delivered'
+                  ? 'Entregado'
+                  : missing(order)
+                    ? `Faltan ${missing(order)}`
+                    : 'Listo para entregar'
+            }
+            tone={
+              order.status === 'cancelled'
+                ? 'neutral'
+                : order.status === 'delivered'
+                  ? 'green'
+                  : missing(order)
+                    ? 'amber'
+                    : 'blue'
+            }
+          />
+          {order.status !== 'cancelled' ? (
+            <Badge
+              label={order.paidAt ? 'Pagado' : 'Por cobrar'}
+              tone={order.paidAt ? 'green' : 'amber'}
+            />
+          ) : null}
+        </View>
+
+        <Card style={styles.section}>
+          <Text style={styles.sectionTitle}>Productos</Text>
+          {order.lines.map((line) => (
+            <View key={line.variantId} style={styles.line}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.lineName}>{line.name}</Text>
+                <Text style={styles.meta}>
+                  {lineAttributes(line)
+                    .map((attribute) => attribute.value)
+                    .join(' / ')}
+                </Text>
+                <Text style={styles.meta}>
+                  {line.delivered ?? 0} entregadas · {line.quantity} solicitadas ·{' '}
+                  {line.reserved} reservadas
+                </Text>
+              </View>
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text style={styles.linePrice}>{money(line.price)}</Text>
+                <Text style={styles.meta}>x{line.quantity}</Text>
+              </View>
+            </View>
+          ))}
+          <View style={styles.totalRow}>
+            <Text style={styles.totalLabel}>Total</Text>
+            <Text style={styles.totalValue}>{money(order.total)}</Text>
+          </View>
+          {refunded(order) > 0 ? (
+            <Text style={styles.refund}>
+              Reembolsado {money(refunded(order))} · saldo{' '}
+              {money(order.total - refunded(order))}
+            </Text>
+          ) : null}
+        </Card>
+
+        {order.notes ? (
+          <Card style={styles.section}>
+            <Text style={styles.sectionTitle}>Notas</Text>
+            <Text style={styles.notes}>{order.notes}</Text>
+          </Card>
+        ) : null}
+
+        {pending ? (
+          <Button
+            label="Registrar entrega"
+            onPress={() =>
+              router.push({
+                pathname: '/order/deliver',
+                params: { id: order.id },
+              })
+            }
+          />
+        ) : null}
+
+        {canPay ? (
+          <Button
+            label="Registrar pago"
+            variant="secondary"
+            onPress={() =>
+              Alert.alert('Método de pago', '¿Cómo recibiste el pago?', [
+                { text: 'Cancelar', style: 'cancel' },
+                { text: 'Efectivo', onPress: () => pay('cash') },
+                { text: 'Transferencia', onPress: () => pay('transfer') },
+              ])
+            }
+          />
+        ) : null}
+
+        {pending && !order.paidAt ? (
+          <Button
+            label="Cancelar pedido"
+            variant="ghost"
+            onPress={() =>
+              Alert.alert(
+                'Cancelar pedido',
+                'Se liberarán las reservas y se cerrarán los encargos pendientes.',
+                [
+                  { text: 'Volver', style: 'cancel' },
+                  {
+                    text: 'Cancelar pedido',
+                    style: 'destructive',
+                    onPress: () =>
+                      action.mutate({
+                        id: Crypto.randomUUID(),
+                        kind: 'order.cancel',
+                        payload: { orderId: order.id },
+                      }),
+                  },
+                ],
+              )
+            }
+          />
+        ) : null}
+
+        {(order.deliveries ?? []).length ? (
+          <Card style={styles.section}>
+            <Text style={styles.sectionTitle}>Entregas</Text>
+            {order.deliveries!.map((delivery) => (
+              <View key={delivery.id} style={styles.historyRow}>
+                <Truck size={15} color={colors.textMuted} />
+                <Text style={styles.historyText}>
+                  {formatDate(delivery.at)} ·{' '}
+                  {delivery.lines.reduce((sum, line) => sum + line.quantity, 0)}{' '}
+                  unidades
+                </Text>
+              </View>
+            ))}
+          </Card>
+        ) : null}
+
+        {(order.refunds ?? []).length ? (
+          <Card style={styles.section}>
+            <Text style={styles.sectionTitle}>Devoluciones</Text>
+            {order.refunds!.map((refund) => (
+              <View key={refund.id} style={styles.historyRow}>
+                <Wallet size={15} color={colors.textMuted} />
+                <Text style={styles.historyText}>
+                  {formatDate(refund.at)} · {money(refund.amount)} · {refund.reason}
+                </Text>
+              </View>
+            ))}
+          </Card>
+        ) : null}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.background },
+  content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
+  back: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingVertical: 4 },
+  backText: { color: colors.primary, fontWeight: '600', fontSize: 14 },
+  header: { gap: 4 },
+  eyebrow: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1,
+    color: colors.textMuted,
+  },
+  heading: { fontSize: 28, fontWeight: '800', color: colors.text, letterSpacing: -0.6 },
+  meta: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
+  badges: { flexDirection: 'row', gap: spacing.sm, flexWrap: 'wrap' },
+  section: { gap: spacing.sm },
+  sectionTitle: { fontSize: 16, fontWeight: '700', color: colors.text },
+  line: {
+    flexDirection: 'row',
+    gap: spacing.md,
+    paddingVertical: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  lineName: { fontSize: 15, fontWeight: '600', color: colors.text },
+  linePrice: { fontSize: 14, fontWeight: '700', color: colors.text },
+  totalRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    paddingTop: spacing.sm,
+  },
+  totalLabel: { fontSize: 15, fontWeight: '600', color: colors.text },
+  totalValue: { fontSize: 22, fontWeight: '800', color: colors.text },
+  refund: { color: colors.textMuted, fontSize: 12 },
+  notes: { color: colors.textMuted, fontSize: 14, lineHeight: 20 },
+  historyRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  historyText: { color: colors.textMuted, fontSize: 13 },
+});

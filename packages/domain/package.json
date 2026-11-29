@@ -2,11 +2,14 @@
   "name": "@controlia/domain",
   "version": "0.1.0",
   "private": true,
-  "type": "module",
-  "exports": {
-    ".": "./src/index.ts"
-  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
   "scripts": {
-    "test": "node --test test/domain.test.mjs"
+    "build": "tsc -p tsconfig.json",
+    "test": "node --import tsx --test test/*.test.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   }
 }

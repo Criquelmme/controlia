@@ -1,56 +1,159 @@
-# Controlia Tiendas
+# Controlia
 
-Web privada y PWA para administrar una tienda de ropa, en español y pesos chilenos. Usa **Supabase Auth con correo y contraseña** y **PostgreSQL**. La interfaz se adapta al celular y al computador.
+Gestor de tienda **mobile-first**: app Expo/React Native + API NestJS + Supabase.
 
-## Funciones
+La web anterior quedó archivada en el tag **`web-final`**. El cliente actual es la app móvil; la API es independiente y desplegable con Docker.
 
-- Inventario por prenda, talla y color, con entradas, ajustes y movimientos.
-- Registro del precio de compra y porcentaje de ganancia, con cálculo inmediato del precio de venta.
-- Clientes e historial de pedidos y pagos.
-- Pedidos con reservas, prendas faltantes y encargadas.
-- Entregas parciales por prenda y recepción de encargos; cada entrega descuenta solo las unidades entregadas.
-- Pago único por venta y devoluciones parciales o totales con reembolso en efectivo o transferencia; se registra fecha, referencia y si la prenda vuelve al inventario.
-- Accesos compartidos: la administradora crea usuarios que trabajan sobre la misma tienda.
-- Sesiones persistentes por 30 días, salvo cierre o revocación.
-- Estados de entrega y pago independientes; protección contra operaciones duplicadas y cambios concurrentes.
-- Login obligatorio, cookies HttpOnly y Secure en HTTPS, API autenticada, aislamiento por propietario y respuestas privadas sin caché.
-- Instalación desde Chrome/Edge o Safari como PWA. Requiere conexión para consultar y guardar.
+## Stack
 
-## Configurar Supabase
+| Capa | Tecnología |
+|---|---|
+| App | Expo SDK 58, React Native 0.88, Expo Router, TypeScript |
+| Estado | TanStack Query + caché persistente para lectura offline |
+| API | NestJS 12 + Fastify, Swagger, class-validator |
+| Dominio | `@controlia/domain` (reglas compartidas, TypeScript) |
+| Datos | Supabase PostgreSQL, RLS de lectura, service role solo en la API |
+| Auth | Supabase Auth con Bearer JWT |
+| Asistente | Proxy a proveedores compatibles con OpenAI, solo lectura |
 
-1. Aplica el [SQL de la base de datos](supabase/migrations/20261023000100_initial_shop.sql) en un proyecto Supabase nuevo.
-2. Desactiva los registros públicos y crea tu usuario en Authentication del Dashboard.
-3. Copia `.dev.vars.example` a `.dev.vars` y completa URL, claves y origen de la app. Los archivos reales no se suben a Git.
-4. Ejecuta `npm ci` y `npm run dev` con Node.js >=22.13.
+## Estructura
 
-La guía completa está en **[docs/SUPABASE.md](docs/SUPABASE.md)**. Incluye las opciones del Dashboard, desarrollo local, variables del servidor y despliegue. La aplicación queda bloqueada si no tiene la configuración de acceso; no usa un proveedor alternativo automáticamente.
-
-## Esquema de datos
-
-`public.shops` contiene una fila por tienda: `owner uuid`, `version integer`, `data jsonb`, `updated_at timestamptz`. Los usuarios creados desde la app se asocian a esa tienda mediante `app_metadata` administrada por Supabase y solo el propietario puede crear accesos adicionales.
-
-`data` guarda los registros de `clients`, `variants`, `orders` (con líneas y pago único), `supplies`, `movements` y `operations`. El documento se actualiza atómicamente con comparación de versión. [Ver campos, relaciones y reglas de acceso](docs/DATABASE.md).
-
-RLS permite al usuario leer únicamente su tienda. Los clientes no tienen permisos SQL para modificarla directamente: la API verifica sesión y reglas de negocio antes de escribir con una clave exclusivamente del servidor.
-
-## Pruebas
-
-```sh
-npm test
-npm run typecheck
-npm run build
+```
+controlia/
+├── apps/
+│   ├── api/          # NestJS + Fastify + Swagger
+│   └── mobile/       # Expo Router
+├── packages/
+│   └── domain/       # Tipos, comandos y motor de precios
+├── supabase/         # Migraciones SQL
+├── docs/
+├── docker-compose.yml
+└── package.json      # npm workspaces
 ```
 
-Las [instrucciones de integración](docs/TESTING.md) permiten comprobar login, sesión, API y PostgreSQL con un entorno local desechable, sin credenciales reales. Estas pruebas no sustituyen la verificación contra tu proyecto alojado.
+## Requisitos
 
-## Uso diario
+- Node.js >= 22.13.
+- npm 11+.
+- Proyecto Supabase con las dos migraciones aplicadas.
+- Expo Go para desarrollo o EAS para APK/TestFlight.
 
-Agrega prendas con su color, precio de compra y porcentaje de ganancia; Controlia calcula el precio de venta. Agrega clientes, crea el pedido, encarga sus faltantes y registra su recepción. Entrega las unidades disponibles de una sola vez o en varias entregas. Registra el pago cuando recibas el total; después puedes registrar devoluciones de unidades ya entregadas y el reembolso asociado.
+## Instalación
 
-Para instalar en Android usa «Instalar aplicación» en Chrome; en iPhone usa Safari → Compartir → Agregar a pantalla de inicio. Ambas vistas comparten la cuenta y los datos.
+```bash
+npm install
+npm run build -w @controlia/domain
+```
 
-## Estado y límites
+## API
 
-El código y las configuraciones están preparados; para usar una instancia alojada se requiere configurar un proyecto Supabase real y desplegar el Worker Vinext/Cloudflare. Subir el repositorio a GitHub no publica por sí solo la aplicación.
+```bash
+cp apps/api/.env.example apps/api/.env
+# SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY
+npm run dev:api
+```
 
-No incluye abonos, facturación tributaria, conexión bancaria, registro público ni recuperación de contraseña desde la app. La administradora crea usuarios desde la aplicación; los usuarios iniciales se administran en Supabase. El adaptador anterior de D1/ChatGPT se conserva solo como modo explícito `APP_BACKEND=sites`, sin migración automática de datos. La documentación del starter está en [docs/STARTER.md](docs/STARTER.md).
+- API: `http://localhost:3001/v1`
+- Swagger: `http://localhost:3001/v1/docs`
+- OpenAPI JSON: `http://localhost:3001/v1/docs-json`
+- Health: `http://localhost:3001/v1/health`
+
+### Endpoints
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/v1/health` | Estado del servicio |
+| `GET` | `/v1/shop` | Tienda completa + versión |
+| `POST` | `/v1/shop/commands` | Comandos de negocio idempotentes |
+| `POST` | `/v1/users` | Crear acceso colaborador (solo propietario) |
+| `POST` | `/v1/assistant/chat` | Asistente de solo lectura (requiere `X-LLM-Key`) |
+| `POST` | `/v1/assistant/test` | Probar la API key del proveedor |
+
+La autenticación de la app es **Bearer** con el access token de Supabase. La API no usa cookies ni `Origin`.
+
+### Comandos principales
+
+`client.save`, `variant.create`, `variant.save`, `variant.prices`, `stock.adjust`, `category.save`, `category.archive`, `supplier.save`, `supplier.archive`, `store.save`, `store.archive`, `store.setDefault`, `order.create`, `order.deliver`, `order.cancel`, `payment.record`, `payment.reschedule`, `refund.create`, `supply.create`, `supply.receive`, `supply.cancel`.
+
+Todos son idempotentes por `id` y se aplican sobre el documento atómico de la tienda con control de versión.
+
+## App móvil
+
+```bash
+cp apps/mobile/.env.example apps/mobile/.env
+# EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY
+# EXPO_PUBLIC_API_URL (en dispositivo físico usa la IP LAN)
+npm run dev:mobile
+```
+
+Incluye:
+
+- Login con Supabase y sesión en SecureStore (con chunking).
+- Resumen, pedidos, productos, precios, proveedores, tiendas, categorías y clientes.
+- Productos genéricos con atributos, SKU, código de barras, unidad y stock mínimo.
+- Precios masivos por margen sobre costo o sobre venta, con redondeos e historial.
+- Proveedores y tiendas con geolocalización: GPS, coordenadas manuales, enlace a Maps y distancia.
+- Pedidos con entrega parcial, pago, cancelación e historial.
+- Caché de lectura del último snapshot sincronizado.
+- Asistente con IA usando la API key del proveedor; guardada en SecureStore y nunca persistida en la API.
+
+## Asistente
+
+- Proveedores permitidos: OpenAI, OpenRouter, Groq, DeepSeek, Mistral y Together (compatibles con la API de OpenAI).
+- La clave viaja en `X-LLM-Key` por HTTPS y se usa en memoria; no se guarda ni se registra.
+- Herramientas de solo lectura: resumen, productos, stock bajo, pedidos, clientes, proveedores, tiendas, ventas y cobros pendientes.
+- Teléfonos y correos de clientes se envían enmascarados.
+- Sin escrituras: no crea pedidos, no mueve stock, no registra pagos.
+
+Ver [`docs/ASSISTANT.md`](docs/ASSISTANT.md).
+
+## Supabase
+
+1. Aplica `supabase/migrations/20261023000100_initial_shop.sql`.
+2. Aplica `supabase/migrations/20261129000100_generic_catalog.sql`.
+3. Desactiva registros públicos y crea el usuario propietario en Authentication.
+4. La API usa la secret key solo en el servidor; la app usa la publishable key.
+
+Más detalles en [`docs/SUPABASE.md`](docs/SUPABASE.md) y [`docs/DATABASE.md`](docs/DATABASE.md).
+
+## Docker
+
+```bash
+docker compose up --build
+```
+
+La imagen compila `packages/domain` + `apps/api`, corre como usuario no root y expone `:3001`.
+En este entorno Docker no está instalado, así que la imagen aún no se probó localmente.
+
+## Calidad
+
+```bash
+npm test          # dominio + Postgres/RLS + API (e2e)
+npm run typecheck # dominio + API + app
+npm run build     # dominio + API
+```
+
+El bundle móvil se valida con:
+
+```bash
+cd apps/mobile
+npx expo export --platform android
+```
+
+## Estado
+
+- **M1** Dominio compartido extraído.
+- **M2** Monorepo; web archivada; API y app base.
+- **M3** API NestJS con Bearer, comandos, Swagger y health.
+- **M4** Dockerfile y compose listos (sin probar por falta de Docker).
+- **M5-M7** App base, productos/precios, proveedores/tiendas con GPS, categorías y clientes.
+- **M8** Pedidos con entrega parcial, pago y cancelación. Pendiente: UI de reembolsos, reprogramación, encargos y creación de usuarios.
+- **Asistente** Backend y pantalla móvil implementados; pendiente de prueba con claves reales.
+
+## Seguridad
+
+- La `SUPABASE_SECRET_KEY` nunca sale de la API.
+- El token de Supabase se guarda en SecureStore, no en AsyncStorage plano.
+- Las escrituras pasan por comandos validados en `@controlia/domain`.
+- La API rechaza solicitudes sin Bearer válido.
+- El asistente solo consulta y no permite SQL ni escrituras.

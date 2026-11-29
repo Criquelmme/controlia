@@ -1,0 +1,76 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Headers,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiHeader,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
+import { CurrentUser } from '../auth/current-user.decorator';
+import type { SessionUser } from '../auth/session-user';
+import { SupabaseAuthGuard } from '../auth/supabase-auth.guard';
+import { AssistantService } from './assistant.service';
+import {
+  AssistantChatDto,
+  AssistantTestDto,
+} from './dto/assistant.dto';
+
+@ApiTags('Assistant')
+@ApiBearerAuth('supabase-jwt')
+@ApiHeader({
+  name: 'X-LLM-Key',
+  required: true,
+  description: 'API key del proveedor del modelo. No se guarda ni se registra.',
+})
+@UseGuards(SupabaseAuthGuard)
+@Controller('v1/assistant')
+export class AssistantController {
+  constructor(private readonly assistant: AssistantService) {}
+
+  @Post('chat')
+  @ApiOperation({
+    summary: 'Preguntar al asistente sobre la tienda (solo lectura)',
+  })
+  @ApiOkResponse({
+    schema: {
+      example: {
+        answer: 'Hoy registras 2 pedidos pagados por $38.000.',
+        toolsUsed: ['sales_report'],
+        usage: { prompt_tokens: 800, completion_tokens: 120 },
+      },
+    },
+  })
+  chat(
+    @CurrentUser() user: SessionUser,
+    @Headers('x-llm-key') key: string | undefined,
+    @Body() body: AssistantChatDto,
+  ) {
+    if (!key || !key.trim() || key.length > 400) {
+      throw new BadRequestException(
+        'Falta la API key del proveedor (X-LLM-Key).',
+      );
+    }
+    return this.assistant.chat(user.shopOwnerId, key.trim(), body);
+  }
+
+  @Post('test')
+  @ApiOperation({ summary: 'Probar la API key del proveedor' })
+  test(
+    @Headers('x-llm-key') key: string | undefined,
+    @Body() body: AssistantTestDto,
+  ) {
+    if (!key || !key.trim() || key.length > 400) {
+      throw new BadRequestException(
+        'Falta la API key del proveedor (X-LLM-Key).',
+      );
+    }
+    return this.assistant.test(key.trim(), body);
+  }
+}
