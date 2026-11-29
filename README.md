@@ -147,8 +147,9 @@ npx expo export --platform android
 - **M3** API NestJS con Bearer, comandos, Swagger y health.
 - **M4** Dockerfile y compose listos (sin probar por falta de Docker).
 - **M5-M7** App base, productos/precios, proveedores/tiendas con GPS, categorías y clientes.
-- **M8** Pedidos con entrega parcial, pago y cancelación. Pendiente: UI de reembolsos, reprogramación, encargos y creación de usuarios.
+- **M8** Pedidos con entrega parcial, pago, cancelación, devoluciones, reprogramación, encargos y creación de usuarios.
 - **Asistente** Backend y pantalla móvil implementados; pendiente de prueba con claves reales.
+- Pendiente de pulido: builds EAS con iconos finales, prueba end-to-end contra Supabase real y despliegue del VPS.
 
 ## Seguridad
 

@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { ChevronRight, Sparkles, Store, Tags, Users } from 'lucide-react-native';
+import { ChevronRight, Package, Sparkles, Store, Tags, UserPlus, Users } from 'lucide-react-native';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, SectionTitle } from '@/components/ui';
@@ -10,6 +10,7 @@ import { colors, spacing } from '@/theme';
 export default function MoreScreen() {
   const { session, signOut, configured } = useAuth();
   const router = useRouter();
+  const isOwner = !session?.user.app_metadata?.shop_owner;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -29,6 +30,12 @@ export default function MoreScreen() {
             <ChevronRight size={16} color={colors.textMuted} />
           </Pressable>
           <View style={styles.divider} />
+          <Pressable style={styles.menuRow} onPress={() => router.push('/supply')}>
+            <Package size={18} color={colors.primary} />
+            <Text style={styles.menuLabel}>Encargos</Text>
+            <ChevronRight size={16} color={colors.textMuted} />
+          </Pressable>
+          <View style={styles.divider} />
           <Pressable style={styles.menuRow} onPress={() => router.push('/store')}>
             <Store size={18} color={colors.primary} />
             <Text style={styles.menuLabel}>Tiendas y sucursales</Text>
@@ -40,6 +47,16 @@ export default function MoreScreen() {
             <Text style={styles.menuLabel}>Categorías y atributos</Text>
             <ChevronRight size={16} color={colors.textMuted} />
           </Pressable>
+          {isOwner ? (
+            <>
+              <View style={styles.divider} />
+              <Pressable style={styles.menuRow} onPress={() => router.push('/user')}>
+                <UserPlus size={18} color={colors.primary} />
+                <Text style={styles.menuLabel}>Usuarios y accesos</Text>
+                <ChevronRight size={16} color={colors.textMuted} />
+              </Pressable>
+            </>
+          ) : null}
         </Card>
 
         <Card style={styles.card}>

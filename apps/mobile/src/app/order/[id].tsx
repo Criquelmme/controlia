@@ -1,7 +1,9 @@
 import {
   lineAttributes,
   missing,
+  outstanding,
   refunded,
+  returned,
   type Command,
 } from '@controlia/domain';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -71,6 +73,12 @@ export default function OrderDetailScreen() {
 
   const pending = order.status === 'pending';
   const canPay = !order.paidAt && order.status !== 'cancelled';
+  const canRefund =
+    Boolean(order.paidAt) &&
+    order.status !== 'cancelled' &&
+    order.lines.some(
+      (line) => (line.delivered ?? 0) - returned(order, line.variantId) > 0,
+    );
 
   function pay(method: 'cash' | 'transfer') {
     action.mutate({
@@ -143,6 +151,25 @@ export default function OrderDetailScreen() {
                   {line.delivered ?? 0} entregadas · {line.quantity} solicitadas ·{' '}
                   {line.reserved} reservadas
                 </Text>
+                {pending &&
+                line.quantity -
+                  (line.delivered ?? 0) -
+                  line.reserved -
+                  outstanding(shop!, order.id, line.variantId) >
+                  0 ? (
+                  <Pressable
+                    onPress={() =>
+                      router.push({
+                        pathname: '/supply/new',
+                        params: {
+                          orderId: order.id,
+                          variantId: line.variantId,
+                        },
+                      })
+                    }>
+                    <Text style={styles.encargar}>Encargar faltantes</Text>
+                  </Pressable>
+                ) : null}
               </View>
               <View style={{ alignItems: 'flex-end' }}>
                 <Text style={styles.linePrice}>{money(line.price)}</Text>
@@ -182,15 +209,40 @@ export default function OrderDetailScreen() {
         ) : null}
 
         {canPay ? (
+          <>
+            <Button
+              label="Registrar pago"
+              variant="secondary"
+              onPress={() =>
+                Alert.alert('Método de pago', '¿Cómo recibiste el pago?', [
+                  { text: 'Cancelar', style: 'cancel' },
+                  { text: 'Efectivo', onPress: () => pay('cash') },
+                  { text: 'Transferencia', onPress: () => pay('transfer') },
+                ])
+              }
+            />
+            <Button
+              label="Cambiar fecha de pago"
+              variant="ghost"
+              onPress={() =>
+                router.push({
+                  pathname: '/order/reschedule',
+                  params: { id: order.id },
+                })
+              }
+            />
+          </>
+        ) : null}
+
+        {canRefund ? (
           <Button
-            label="Registrar pago"
-            variant="secondary"
+            label="Registrar devolución"
+            variant="ghost"
             onPress={() =>
-              Alert.alert('Método de pago', '¿Cómo recibiste el pago?', [
-                { text: 'Cancelar', style: 'cancel' },
-                { text: 'Efectivo', onPress: () => pay('cash') },
-                { text: 'Transferencia', onPress: () => pay('transfer') },
-              ])
+              router.push({
+                pathname: '/order/refund',
+                params: { id: order.id },
+              })
             }
           />
         ) : null}
@@ -293,6 +345,12 @@ const styles = StyleSheet.create({
   totalValue: { fontSize: 22, fontWeight: '800', color: colors.text },
   refund: { color: colors.textMuted, fontSize: 12 },
   notes: { color: colors.textMuted, fontSize: 14, lineHeight: 20 },
+  encargar: {
+    color: colors.primary,
+    fontWeight: '700',
+    fontSize: 12,
+    marginTop: 4,
+  },
   historyRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   historyText: { color: colors.textMuted, fontSize: 13 },
 });

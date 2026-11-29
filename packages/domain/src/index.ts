@@ -882,6 +882,7 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
         active: bool(p.active, 'Activo', existing?.active ?? true),
         lat,
         lng,
+        accuracy: optionalNum(p.accuracy, 'Precisión', 0, 100000),
         ...(lat !== undefined ? { geoUpdatedAt: at } : {}),
       };
       if (existing) Object.assign(existing, data);

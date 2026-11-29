@@ -57,6 +57,16 @@ function Gate() {
         options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
       />
       <Stack.Screen name="client/index" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="user/index" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="supply/index" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen
+        name="supply/new"
+        options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+      />
+      <Stack.Screen
+        name="supply/receive"
+        options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+      />
       <Stack.Screen
         name="assistant/index"
         options={{ animation: 'slide_from_right' }}
@@ -72,6 +82,14 @@ function Gate() {
       <Stack.Screen name="order/[id]" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen
         name="order/deliver"
+        options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+      />
+      <Stack.Screen
+        name="order/refund"
+        options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+      />
+      <Stack.Screen
+        name="order/reschedule"
         options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
       />
     </Stack>

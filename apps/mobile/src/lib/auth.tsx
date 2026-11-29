@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { clearAssistantConfig } from './assistant';
 import { persister, queryClient } from './query';
 import { supabase, supabaseConfigured } from './supabase';
 
@@ -58,6 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     if (supabase) await supabase.auth.signOut();
+    await clearAssistantConfig();
     queryClient.clear();
     await persister.removeClient();
   }, []);

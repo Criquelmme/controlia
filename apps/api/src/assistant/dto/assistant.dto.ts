@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -63,7 +63,7 @@ export class AssistantTestDto {
   @IsIn(Object.keys(PROVIDERS))
   provider: ProviderId;
 
-  @ApiPropertyOptional({ example: 'gpt-4.1-mini' })
+  @ApiProperty({ example: 'gpt-4.1-mini' })
   @IsString()
   @MaxLength(120)
   @Matches(/^[A-Za-z0-9._:/-]+$/, { message: 'Modelo inválido.' })

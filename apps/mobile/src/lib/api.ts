@@ -79,6 +79,17 @@ export function sendCommand(
   });
 }
 
+export function createUser(
+  token: string,
+  email: string,
+  password: string,
+): Promise<{ user: { id: string; email: string } }> {
+  return request('/users', token, {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  });
+}
+
 export type AssistantProvider =
   | 'openai'
   | 'openrouter'

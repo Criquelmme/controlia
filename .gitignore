@@ -5,6 +5,7 @@ node_modules/
 
 # Builds
 dist/
+dist-check/
 build/
 coverage/
 *.tsbuildinfo
