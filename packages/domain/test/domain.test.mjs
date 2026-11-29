@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyCommand, emptyShop, reserved, missing, outstanding, refunded, returned, today } from '../app/domain.ts';
+import { applyCommand, emptyShop, reserved, missing, outstanding, refunded, returned, today } from '../src/index.ts';
 const at = '2026-10-23T02:00:00.000Z';
 function setup(stock = 2) {
   let state = emptyShop();
