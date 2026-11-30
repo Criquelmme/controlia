@@ -1,5 +1,5 @@
 import { useNetInfo } from '@react-native-community/netinfo';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { ArrowUp, Check, ChevronDown, ChevronLeft, Sparkles } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
@@ -23,6 +23,7 @@ import {
   assistantChat,
   assistantTest,
   getEntitlement,
+  syncShop,
   type AssistantMessage,
   type AssistantProvider,
 } from '@/lib/api';
@@ -35,6 +36,7 @@ import {
   type AssistantConfig,
 } from '@/lib/assistant';
 import { useAuth } from '@/lib/auth';
+import { hasEntitlement } from '@/lib/sync';
 import { colors, radius, spacing } from '@/theme';
 
 const PROVIDERS = Object.keys(PROVIDER_LABELS) as AssistantProvider[];
@@ -85,6 +87,7 @@ export default function AssistantScreen() {
   const net = useNetInfo();
   const insets = useSafeAreaInsets();
   const { session } = useAuth();
+  const queryClient = useQueryClient();
   const token = session?.access_token ?? '';
   const [config, setConfig] = useState<AssistantConfig | null | undefined>(undefined);
   const [editing, setEditing] = useState(false);
@@ -119,6 +122,21 @@ export default function AssistantScreen() {
     if (config === null) setEditing(true);
   }, [config]);
 
+  async function syncBeforeAnswer() {
+    // El asistente lee la tienda del servidor; subimos los cambios locales
+    // pendientes para que vea la información actualizada.
+    if (!(await hasEntitlement(token))) return;
+    try {
+      const result = await syncShop(token);
+      queryClient.setQueryData(['shop', session?.user.id], {
+        version: result.version,
+        shop: result.shop,
+      });
+    } catch {
+      // Si no se puede sincronizar, el asistente responde con lo último del servidor.
+    }
+  }
+
   async function send(text: string) {
     if (!config || busy || !text.trim()) return;
     if (net.isConnected === false) {
@@ -131,6 +149,7 @@ export default function AssistantScreen() {
     setInput('');
     setBusy(true);
     try {
+      await syncBeforeAnswer();
       const response = await assistantChat(
         token,
         config.key,

@@ -33,6 +33,11 @@ Todas son de solo lectura y se ejecutan contra la tienda del usuario autenticado
 
 Límites: 50 filas por herramienta, 6 pasos por pregunta, 45 segundos por llamada al proveedor.
 
+La app es local-first: antes de cada consulta **sincroniza los cambios locales
+pendientes** (con licencia activa) para que el asistente, que lee la tienda del
+servidor, vea la información actualizada. Si no hay conexión o falla la
+sincronización, responde con el último estado del servidor.
+
 ## Escaneo de fotos (visión)
 
 La app puede rellenar la ficha de un proveedor o producto a partir de una foto.
