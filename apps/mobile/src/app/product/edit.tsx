@@ -82,6 +82,24 @@ const emptyForm: Form = {
   attributes: [],
 };
 
+/** Montos y cantidades enteras (CLP, unidades): solo dígitos. */
+function digitsOnly(value: string): string {
+  return value.replace(/[^\d]/g, '');
+}
+
+/** Porcentajes: normaliza coma a punto y permite un decimal. */
+function decimalOnly(value: string): string {
+  const normalized = value.replace(',', '.').replace(/[^\d.]/g, '');
+  const [whole, ...rest] = normalized.split('.');
+  return rest.length ? `${whole}.${rest.join('').slice(0, 1)}` : whole;
+}
+
+/** Ajuste de stock: entero con signo opcional. */
+function signedInteger(value: string): string {
+  const negative = value.trim().startsWith('-');
+  return `${negative ? '-' : ''}${digitsOnly(value)}`;
+}
+
 export default function ProductEditScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const router = useRouter();
@@ -532,6 +550,8 @@ export default function ProductEditScreen() {
               onChangeText={(value) => set('name', value)}
               placeholder="Polera de algodón"
               autoCapitalize="words"
+              autoCorrect={false}
+              returnKeyType="next"
             />
             <Field
               label="SKU"
@@ -540,6 +560,9 @@ export default function ProductEditScreen() {
               placeholder={
                 existing ? 'Sin SKU' : `Automático: ${shop ? nextSku(shop) : 'SKU-0001'}`
               }
+              autoCapitalize="characters"
+              autoCorrect={false}
+              autoComplete="off"
             />
             <Text style={styles.hint}>
               Déjalo vacío y se asigna el siguiente SKU automáticamente.
@@ -549,6 +572,7 @@ export default function ProductEditScreen() {
               value={form.barcode}
               onChangeText={(value) => set('barcode', value)}
               keyboardType="number-pad"
+              autoComplete="off"
             />
             <Text style={styles.fieldLabel}>Categoría</Text>
             <View style={styles.chips}>
@@ -594,6 +618,7 @@ export default function ProductEditScreen() {
                       value={attr.name}
                       onChangeText={(value) => setAttribute(index, 'name', value)}
                       placeholder="Talla"
+                      autoCapitalize="words"
                     />
                   </View>
                   <View style={{ flex: 1.2 }}>
@@ -602,6 +627,7 @@ export default function ProductEditScreen() {
                       value={attr.value}
                       onChangeText={(value) => setAttribute(index, 'value', value)}
                       placeholder="M"
+                      autoCapitalize="words"
                     />
                   </View>
                   <Pressable
@@ -641,7 +667,7 @@ export default function ProductEditScreen() {
                   : 'Precio de compra (CLP)'
               }
               value={form.purchasePrice}
-              onChangeText={(value) => set('purchasePrice', value)}
+              onChangeText={(value) => set('purchasePrice', digitsOnly(value))}
               keyboardType="number-pad"
               placeholder="10000"
             />
@@ -654,8 +680,8 @@ export default function ProductEditScreen() {
                       : '% de margen sobre venta'
                   }
                   value={form.profitPercent}
-                  onChangeText={(value) => set('profitPercent', value)}
-                  keyboardType="numbers-and-punctuation"
+                  onChangeText={(value) => set('profitPercent', decimalOnly(value))}
+                  keyboardType="decimal-pad"
                   placeholder="30"
                 />
                 <Segmented
@@ -682,7 +708,7 @@ export default function ProductEditScreen() {
               <Field
                 label="Precio de venta (CLP)"
                 value={form.salePriceInput}
-                onChangeText={(value) => set('salePriceInput', value)}
+                onChangeText={(value) => set('salePriceInput', digitsOnly(value))}
                 keyboardType="number-pad"
                 placeholder="12990"
               />
@@ -749,7 +775,7 @@ export default function ProductEditScreen() {
             <Field
               label="Stock mínimo"
               value={form.minStock}
-              onChangeText={(value) => set('minStock', value)}
+              onChangeText={(value) => set('minStock', digitsOnly(value))}
               keyboardType="number-pad"
               placeholder="3"
             />
@@ -757,7 +783,7 @@ export default function ProductEditScreen() {
               <Field
                 label="Unidades iniciales"
                 value={form.stock}
-                onChangeText={(value) => set('stock', value)}
+                onChangeText={(value) => set('stock', digitsOnly(value))}
                 keyboardType="number-pad"
               />
             ) : (
@@ -769,7 +795,7 @@ export default function ProductEditScreen() {
                 <Field
                   label="Agregar / quitar unidades"
                   value={stockDelta}
-                  onChangeText={setStockDelta}
+                  onChangeText={(value) => setStockDelta(signedInteger(value))}
                   keyboardType="numbers-and-punctuation"
                   placeholder="Ej. 5 o -2"
                 />
