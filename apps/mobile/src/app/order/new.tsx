@@ -31,6 +31,7 @@ import {
   SectionTitle,
   Segmented,
 } from '@/components/ui';
+import { DateField } from '@/components/DateField';
 import { getShop, sendCommand, type ShopResponse } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { money } from '@/lib/format';
@@ -263,12 +264,10 @@ export default function NewOrderScreen() {
               />
             </View>
             {paymentMode === 'later' ? (
-              <Field
+              <DateField
                 label="Fecha de compromiso"
                 value={dueDate}
-                onChangeText={setDueDate}
-                placeholder="AAAA-MM-DD"
-                keyboardType="numbers-and-punctuation"
+                onChange={setDueDate}
               />
             ) : null}
             <Field

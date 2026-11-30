@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, Chip, EmptyState, Field } from '@/components/ui';
+import { DateField } from '@/components/DateField';
 import { getShop, sendCommand, type ShopResponse } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { colors, spacing } from '@/theme';
@@ -114,12 +115,11 @@ export default function NewSupplyScreen() {
                   placeholder={String(remaining)}
                   keyboardType="number-pad"
                 />
-                <Field
+                <DateField
                   label="Llegada estimada (opcional)"
                   value={eta}
-                  onChangeText={setEta}
-                  placeholder="AAAA-MM-DD"
-                  keyboardType="numbers-and-punctuation"
+                  onChange={setEta}
+                  optional
                 />
                 <Field
                   label="Costo unitario (opcional)"

@@ -14,7 +14,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Field } from '@/components/ui';
+import { Button, Card } from '@/components/ui';
+import { DateField } from '@/components/DateField';
 import { getShop, sendCommand, type ShopResponse } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { colors, spacing } from '@/theme';
@@ -79,12 +80,10 @@ export default function RescheduleOrderScreen() {
           </View>
 
           <Card style={styles.section}>
-            <Field
+            <DateField
               label="Nueva fecha de compromiso"
               value={dueDate}
-              onChangeText={setDueDate}
-              placeholder="AAAA-MM-DD"
-              keyboardType="numbers-and-punctuation"
+              onChange={setDueDate}
             />
           </Card>
 
