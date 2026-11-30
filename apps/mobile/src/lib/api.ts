@@ -9,6 +9,7 @@ import {
   replaceFromServer,
   seedLocalShop,
 } from './local-shop';
+import { supabase } from './supabase';
 
 const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://127.0.0.1:3001/v1').replace(
   /\/+$/,
@@ -45,11 +46,46 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Renueva la sesión de Supabase y devuelve el nuevo access token.
+ * `fatal` indica que el refresh token ya no sirve (la sesión debe reiniciarse);
+ * los fallos de red no son fatales.
+ */
+async function refreshAccessToken(): Promise<{ token: string | null; fatal: boolean }> {
+  const client = supabase;
+  if (!client) return { token: null, fatal: false };
+  try {
+    const { data, error } = await client.auth.refreshSession();
+    if (!error) return { token: data.session?.access_token ?? null, fatal: false };
+    const detail = [
+      (error as { code?: string }).code,
+      (error as { name?: string }).name,
+      error.message,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const fatal = /refresh.?token|session.?missing|invalid/i.test(detail);
+    return { token: null, fatal };
+  } catch {
+    return { token: null, fatal: false };
+  }
+}
+
 async function request<T>(
   path: string,
   token: string,
   init: RequestInit = {},
   timeoutMs = 20_000,
+): Promise<T> {
+  return requestOnce<T>(path, token, init, timeoutMs, true);
+}
+
+async function requestOnce<T>(
+  path: string,
+  token: string,
+  init: RequestInit,
+  timeoutMs: number,
+  allowRefresh: boolean,
 ): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -66,6 +102,19 @@ async function request<T>(
     const text = await response.text();
     const body = text ? (JSON.parse(text) as unknown) : null;
     if (!response.ok) {
+      // El access token pudo caducar mientras la app estaba abierta o en
+      // segundo plano: renovamos una sola vez y reintentamos.
+      if (response.status === 401 && allowRefresh) {
+        const refreshed = await refreshAccessToken();
+        if (refreshed.token && refreshed.token !== token) {
+          return requestOnce<T>(path, refreshed.token, init, timeoutMs, false);
+        }
+        // El refresh token ya no es válido: cerramos la sesión local para que
+        // la app vuelva al login en lugar de mostrar "sin licencia".
+        if (refreshed.fatal && supabase) {
+          void supabase.auth.signOut({ scope: 'local' });
+        }
+      }
       const message =
         body && typeof body === 'object' && 'error' in body
           ? String((body as { error: unknown }).error)

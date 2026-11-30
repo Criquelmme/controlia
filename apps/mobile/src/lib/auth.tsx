@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { AppState } from 'react-native';
 import { clearAssistantConfig } from './assistant';
 import { setActiveOwner } from './api';
 import { persister, queryClient } from './query';
@@ -55,6 +56,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       mounted = false;
       subscription.subscription.unsubscribe();
     };
+  }, []);
+
+  // Al volver a primer plano el access token puede haber caducado. `getSession`
+  // lo renueva si es necesario y actualiza la sesión del contexto.
+  useEffect(() => {
+    const client = supabase;
+    if (!client) return;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      void client.auth.getSession().then(({ data }) => {
+        setSession(data.session);
+      });
+    });
+    return () => subscription.remove();
   }, []);
 
   const signIn = useCallback(async (email: string, password: string) => {
