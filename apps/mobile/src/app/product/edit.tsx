@@ -6,6 +6,7 @@ import { ChevronLeft, Plus, Trash2 } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -27,6 +28,7 @@ import {
 import { loadAssistantConfig } from '@/lib/assistant';
 import { useAuth } from '@/lib/auth';
 import { formatDateTime, money } from '@/lib/format';
+import { listPhotos } from '@/lib/local-shop';
 import { capturePhoto, type CapturedPhoto, type PhotoSource } from '@/lib/scan';
 import { hasEntitlement, syncPhotos } from '@/lib/sync';
 import { colors, spacing } from '@/theme';
@@ -87,6 +89,7 @@ export default function ProductEditScreen() {
   const { session } = useAuth();
   const token = session?.access_token ?? '';
   const [form, setForm] = useState<Form>(emptyForm);
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
 
   const shopQuery = useQuery({
     queryKey: ['shop', session?.user.id],
@@ -148,6 +151,18 @@ export default function ProductEditScreen() {
             ],
     });
   }, [existing?.id]);
+
+  // Muestra la última foto guardada de este producto (si existe).
+  useEffect(() => {
+    if (!id) return;
+    const owner = activeOwnerId() ?? session?.user.id ?? '';
+    const saved = listPhotos(owner, 'product', id)[0];
+    if (!saved) return;
+    setPhotoUri(
+      saved.localUri ??
+        (saved.base64 ? `data:${saved.mime};base64,${saved.base64}` : null),
+    );
+  }, [id, session?.user.id]);
 
   function set<K extends keyof Form>(key: K, value: Form[K]) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -222,6 +237,12 @@ export default function ProductEditScreen() {
       return;
     }
     if (!photo) return;
+
+    // Mostrar la foto recién tomada en la misma vista.
+    setPhotoUri(
+      photo.localUri ??
+        `data:${photo.mimeType};base64,${photo.base64}`,
+    );
 
     // Sincronizar la foto al servidor SOLO con licencia activa (no bloquea).
     void syncPhotos(token, activeOwnerId() ?? session?.user.id ?? '');
@@ -433,6 +454,14 @@ export default function ProductEditScreen() {
               Fotografía el producto, su empaque o la etiqueta de precio. Primero se
               lee el texto visible y, si no alcanza, se interpreta la imagen.
             </Text>
+            {photoUri ? (
+              <Image
+                source={{ uri: photoUri }}
+                style={styles.photo}
+                resizeMode="cover"
+                accessibilityLabel="Foto del producto"
+              />
+            ) : null}
             <View style={styles.scanActions}>
               <Button
                 label={scan.isPending ? 'Leyendo foto…' : 'Tomar foto'}
@@ -733,6 +762,13 @@ const styles = StyleSheet.create({
   },
   section: { gap: 2 },
   scanActions: { gap: spacing.sm, marginTop: spacing.sm },
+  photo: {
+    width: '100%',
+    height: 190,
+    borderRadius: 12,
+    marginTop: spacing.sm,
+    backgroundColor: colors.border,
+  },
   sectionRow: {
     flexDirection: 'row',
     alignItems: 'center',

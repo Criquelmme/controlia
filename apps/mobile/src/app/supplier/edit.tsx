@@ -3,8 +3,10 @@ import * as Crypto from 'expo-crypto';
 import * as Location from 'expo-location';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronLeft, MapPin } from 'lucide-react-native';
-import { useEffect, useState } from 'react';import {
+import { useEffect, useState } from 'react';
+import {
   Alert,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -26,6 +28,7 @@ import {
 import { loadAssistantConfig } from '@/lib/assistant';
 import { useAuth } from '@/lib/auth';
 import { openMaps } from '@/lib/maps';
+import { listPhotos } from '@/lib/local-shop';
 import { capturePhoto, type CapturedPhoto, type PhotoSource } from '@/lib/scan';
 import { hasEntitlement, syncPhotos } from '@/lib/sync';
 import { colors, spacing } from '@/theme';
@@ -82,6 +85,7 @@ export default function SupplierEditScreen() {
   const token = session?.access_token ?? '';
   const [form, setForm] = useState<Form>(emptyForm);
   const [locating, setLocating] = useState(false);
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
 
   const shopQuery = useQuery({
     queryKey: ['shop', session?.user.id],
@@ -108,6 +112,18 @@ export default function SupplierEditScreen() {
       accuracy: existing.accuracy ?? null,
     });
   }, [existing?.id]);
+
+  // Muestra la última foto guardada de este proveedor (si existe).
+  useEffect(() => {
+    if (!id) return;
+    const owner = activeOwnerId() ?? session?.user.id ?? '';
+    const saved = listPhotos(owner, 'supplier', id)[0];
+    if (!saved) return;
+    setPhotoUri(
+      saved.localUri ??
+        (saved.base64 ? `data:${saved.mime};base64,${saved.base64}` : null),
+    );
+  }, [id, session?.user.id]);
 
   function set<K extends keyof Form>(key: K, value: Form[K]) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -163,6 +179,12 @@ export default function SupplierEditScreen() {
       return;
     }
     if (!photo) return;
+
+    // Mostrar la foto recién tomada en la misma vista.
+    setPhotoUri(
+      photo.localUri ??
+        `data:${photo.mimeType};base64,${photo.base64}`,
+    );
 
     // Sincronizar la foto al servidor SOLO con licencia activa (no bloquea).
     void syncPhotos(token, activeOwnerId() ?? session?.user.id ?? '');
@@ -355,6 +377,14 @@ export default function SupplierEditScreen() {
               Toma una foto de la tarjeta, letrero o documento del proveedor. Primero
               se lee el texto visible y, si no alcanza, se interpreta la imagen.
             </Text>
+            {photoUri ? (
+              <Image
+                source={{ uri: photoUri }}
+                style={styles.photo}
+                resizeMode="cover"
+                accessibilityLabel="Foto del proveedor"
+              />
+            ) : null}
             <View style={styles.locationActions}>
               <Button
                 label={scan.isPending ? 'Leyendo foto…' : 'Tomar foto'}
@@ -545,6 +575,13 @@ const styles = StyleSheet.create({
     letterSpacing: -0.6,
   },
   section: { gap: 2 },
+  photo: {
+    width: '100%',
+    height: 190,
+    borderRadius: 12,
+    marginTop: spacing.sm,
+    backgroundColor: colors.border,
+  },
   sectionTitle: {
     fontSize: 17,
     fontWeight: '700',
