@@ -1,7 +1,39 @@
+import { emptyShop, type Shop } from '@controlia/domain';
+import {
+  ackCommands,
+  applyLocalCommand,
+  isSeeded,
+  mergeCloudSuppliers,
+  pendingCommands,
+  readLocalShop,
+  replaceFromServer,
+  seedLocalShop,
+} from './local-shop';
+
 const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://127.0.0.1:3001/v1').replace(
   /\/+$/,
   '',
 );
+
+let activeOwner: string | null = null;
+
+/**
+ * El propietario de la tienda: `app_metadata.shop_owner` para colaboradores o
+ * el id del usuario para el dueño. Lo fija AuthProvider en cada render.
+ */
+export function setActiveOwner(owner: string | null): void {
+  activeOwner = owner;
+}
+
+/** El propietario de la tienda (shop_owner para colaboradores, o el usuario). */
+export function activeOwnerId(): string | null {
+  return activeOwner;
+}
+
+function currentOwner(): string {
+  if (!activeOwner) throw new ApiError('Inicia sesión para continuar.', 401);
+  return activeOwner;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -17,9 +49,10 @@ async function request<T>(
   path: string,
   token: string,
   init: RequestInit = {},
+  timeoutMs = 20_000,
 ): Promise<T> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 20_000);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(`${API_URL}${path}`, {
       ...init,
@@ -65,18 +98,141 @@ export type ShopResponse = {
   shop: import('@controlia/domain').Shop;
 };
 
-export function getShop(token: string): Promise<ShopResponse> {
-  return request<ShopResponse>('/shop', token);
+/**
+ * Lee la tienda local. La primera vez importa el documento remoto (si hay
+ * conexión) para no perder datos existentes; si no, arranca vacía y reintenta
+ * en la siguiente lectura.
+ */
+export async function getShop(token: string): Promise<ShopResponse> {
+  const owner = currentOwner();
+  const local = readLocalShop(owner);
+  if (local && (isSeeded(owner) || local.version > 0)) return local;
+
+  let remote: ShopResponse | null = null;
+  try {
+    remote = await request<ShopResponse>('/shop', token, {}, 8_000);
+  } catch {
+    remote = null;
+  }
+
+  if (remote) return seedLocalShop(owner, remote.shop, remote.version);
+  if (local) return local;
+  return seedLocalShop(owner, emptyShop(), 0, false);
 }
 
-export function sendCommand(
+/**
+ * Aplica el comando en el dispositivo. Los proveedores son la excepción: se
+ * guardan siempre en la nube y luego se actualiza su espejo local.
+ */
+export async function sendCommand(
   token: string,
   command: Command,
 ): Promise<ShopResponse> {
-  return request<ShopResponse>('/shop/commands', token, {
-    method: 'POST',
-    body: JSON.stringify(command),
-  });
+  const owner = currentOwner();
+
+  if (command.kind.startsWith('supplier.')) {
+    const cloud = await request<ShopResponse>('/shop/commands', token, {
+      method: 'POST',
+      body: JSON.stringify(command),
+    });
+    return mergeCloudSuppliers(owner, cloud.shop.suppliers);
+  }
+
+  return applyLocalCommand(owner, command);
+}
+
+export type SyncResult = ShopResponse & {
+  failed: { id: string; error: string }[];
+};
+
+/**
+ * Sincronización con el servidor: sube los comandos pendientes, adopta el
+ * documento autoritativo y reaplica los comandos creados durante el viaje.
+ */
+export async function syncShop(token: string): Promise<SyncResult> {
+  const owner = currentOwner();
+  const pending = pendingCommands(owner);
+
+  const remote = await request<ShopResponse & {
+    applied: string[];
+    failed: { id: string; error: string }[];
+  }>(
+    '/shop/sync',
+    token,
+    { method: 'POST', body: JSON.stringify({ commands: pending }) },
+    45_000,
+  );
+
+  const sent = new Set(pending.map((command) => command.id));
+  const extra = pendingCommands(owner).filter((command) => !sent.has(command.id));
+  const local = replaceFromServer(owner, remote.version, remote.shop, extra);
+  ackCommands(owner, [...sent]);
+
+  return { ...local, failed: remote.failed ?? [] };
+}
+
+export type Entitlement = {
+  active: boolean;
+  plan: string | null;
+  source: string | null;
+  expiresAt: string | null;
+};
+
+export function getEntitlement(token: string): Promise<Entitlement> {
+  return request<Entitlement>('/entitlement', token, {}, 12_000);
+}
+
+export type PhotoKind = 'product' | 'supplier';
+
+export type UploadPhotoInput = {
+  id: string;
+  kind: PhotoKind;
+  entityId?: string | null;
+  base64: string;
+  mime?: string;
+  localUri?: string | null;
+  createdAt?: string;
+};
+
+export type StoredPhoto = {
+  id: string;
+  kind: PhotoKind;
+  entityId: string | null;
+  mime: string;
+  createdAt: string;
+};
+
+/**
+ * Sincroniza una foto (base64) al servidor. SOLO funciona con licencia activa;
+ * la API responde 403 si no la hay.
+ */
+export function uploadPhoto(token: string, photo: UploadPhotoInput): Promise<StoredPhoto> {
+  return request<StoredPhoto>(
+    '/photos',
+    token,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        id: photo.id,
+        kind: photo.kind,
+        entityId: photo.entityId ?? null,
+        base64: photo.base64,
+        mime: photo.mime ?? 'image/jpeg',
+        localUri: photo.localUri ?? null,
+        createdAt: photo.createdAt,
+      }),
+    },
+    45_000,
+  );
+}
+
+export function redeemLicense(token: string, code: string): Promise<Entitlement> {
+  return request<Entitlement>(
+    '/entitlement/redeem',
+    token,
+    { method: 'POST', body: JSON.stringify({ code }) },
+    15_000,
+  );
 }
 
 export function createUser(
@@ -121,6 +277,37 @@ export function assistantChat(
     headers: { 'X-LLM-Key': key },
     body: JSON.stringify({ provider, model, messages }),
   });
+}
+
+export type ScanKind = 'supplier' | 'product';
+
+export type ScanResult = {
+  kind: ScanKind;
+  summary: string;
+  confidence: 'high' | 'medium' | 'low';
+  visibleText: string;
+  fields: Record<string, unknown>;
+  usage: unknown;
+};
+
+export function assistantScan(
+  token: string,
+  key: string,
+  provider: AssistantProvider,
+  model: string,
+  kind: ScanKind,
+  image: string,
+): Promise<ScanResult> {
+  return request<ScanResult>(
+    '/assistant/scan',
+    token,
+    {
+      method: 'POST',
+      headers: { 'X-LLM-Key': key },
+      body: JSON.stringify({ provider, model, kind, image }),
+    },
+    90_000,
+  );
 }
 
 export function assistantTest(

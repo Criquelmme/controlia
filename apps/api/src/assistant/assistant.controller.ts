@@ -19,6 +19,7 @@ import { SupabaseAuthGuard } from '../auth/supabase-auth.guard';
 import { AssistantService } from './assistant.service';
 import {
   AssistantChatDto,
+  AssistantScanDto,
   AssistantTestDto,
 } from './dto/assistant.dto';
 
@@ -58,6 +59,40 @@ export class AssistantController {
       );
     }
     return this.assistant.chat(user.shopOwnerId, key.trim(), body);
+  }
+
+  @Post('scan')
+  @ApiOperation({
+    summary: 'Extraer datos de una foto para registrar un proveedor o producto',
+  })
+  @ApiOkResponse({
+    schema: {
+      example: {
+        kind: 'product',
+        summary: 'Bebida gaseosa de 1,5 litros',
+        confidence: 'high',
+        visibleText: 'BEBIDA COLA 1.5 L',
+        fields: {
+          name: 'Bebida cola 1,5 L',
+          category: 'bebidas',
+          barcode: '7801234567890',
+          unit: 'l',
+          suggestedPrice: 1990,
+          attributes: [{ name: 'contenido', value: '1,5 L' }],
+        },
+      },
+    },
+  })
+  scan(
+    @Headers('x-llm-key') key: string | undefined,
+    @Body() body: AssistantScanDto,
+  ) {
+    if (!key || !key.trim() || key.length > 400) {
+      throw new BadRequestException(
+        'Falta la API key del proveedor (X-LLM-Key).',
+      );
+    }
+    return this.assistant.scan(key.trim(), body);
   }
 
   @Post('test')

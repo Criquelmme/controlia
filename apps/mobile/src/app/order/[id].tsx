@@ -56,7 +56,7 @@ export default function OrderDetailScreen() {
 
   if (!order) {
     return (
-      <SafeAreaView style={styles.safe} edges={['top']}>
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         <View style={styles.content}>
           <Pressable style={styles.back} onPress={() => router.back()}>
             <ChevronLeft size={18} color={colors.primary} />
@@ -89,7 +89,7 @@ export default function OrderDetailScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <ScrollView contentContainerStyle={styles.content}>
         <Pressable style={styles.back} onPress={() => router.back()}>
           <ChevronLeft size={18} color={colors.primary} />

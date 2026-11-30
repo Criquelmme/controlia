@@ -1,5 +1,8 @@
 # Supabase
 
+> Estado del proyecto remoto, migraciones aplicadas y pasos para levantar todo:
+> [`SETUP.md`](SETUP.md).
+
 ## Proyecto
 
 1. Crea un proyecto nuevo en Supabase.

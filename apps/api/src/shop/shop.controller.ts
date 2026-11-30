@@ -18,7 +18,7 @@ import { BusinessError } from '@controlia/domain';
 import { CurrentUser } from '../auth/current-user.decorator';
 import type { SessionUser } from '../auth/session-user';
 import { SupabaseAuthGuard } from '../auth/supabase-auth.guard';
-import { CommandDto } from './dto/command.dto';
+import { CommandDto, SyncDto } from './dto/command.dto';
 import { ShopService } from './shop.service';
 
 @ApiTags('Shop')
@@ -98,6 +98,19 @@ export class ShopController {
   async command(@CurrentUser() user: SessionUser, @Body() command: CommandDto) {
     try {
       return await this.shop.apply(user.shopOwnerId, command);
+    } catch (error) {
+      if (error instanceof BusinessError) throw new BadRequestException(error.message);
+      throw error;
+    }
+  }
+
+  @Post('sync')
+  @ApiOperation({
+    summary: 'Aplicar comandos pendientes del dispositivo y devolver la tienda autoritativa',
+  })
+  async sync(@CurrentUser() user: SessionUser, @Body() body: SyncDto) {
+    try {
+      return await this.shop.sync(user.shopOwnerId, body.commands);
     } catch (error) {
       if (error instanceof BusinessError) throw new BadRequestException(error.message);
       throw error;

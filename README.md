@@ -12,7 +12,7 @@ La web anterior quedó archivada en el tag **`web-final`**. El cliente actual es
 | Estado | TanStack Query + caché persistente para lectura offline |
 | API | NestJS 12 + Fastify, Swagger, class-validator |
 | Dominio | `@controlia/domain` (reglas compartidas, TypeScript) |
-| Datos | Supabase PostgreSQL, RLS de lectura, service role solo en la API |
+| Datos | SQLite local (documento de tienda) + Supabase para proveedores y sincronización |
 | Auth | Supabase Auth con Bearer JWT |
 | Asistente | Proxy a proveedores compatibles con OpenAI, solo lectura |
 
@@ -39,6 +39,8 @@ controlia/
 - Expo Go para desarrollo o EAS para APK/TestFlight.
 
 ## Instalación
+
+Guía completa de puesta en marcha: [`docs/SETUP.md`](docs/SETUP.md).
 
 ```bash
 npm install
@@ -68,6 +70,10 @@ npm run dev:api
 | `POST` | `/v1/users` | Crear acceso colaborador (solo propietario) |
 | `POST` | `/v1/assistant/chat` | Asistente de solo lectura (requiere `X-LLM-Key`) |
 | `POST` | `/v1/assistant/test` | Probar la API key del proveedor |
+| `GET` | `/v1/entitlement` | Estado de la licencia (activa/plan) |
+| `POST` | `/v1/entitlement/redeem` | Canjear código de licencia |
+| `POST` | `/v1/photos` | Sincronizar foto (base64). Requiere licencia activa |
+| `GET` | `/v1/photos` | Listar fotos sincronizadas. Requiere licencia activa |
 
 La autenticación de la app es **Bearer** con el access token de Supabase. La API no usa cookies ni `Origin`.
 
@@ -96,6 +102,7 @@ Incluye:
 - Pedidos con entrega parcial, pago, cancelación e historial.
 - Caché de lectura del último snapshot sincronizado.
 - Asistente con IA usando la API key del proveedor; guardada en SecureStore y nunca persistida en la API.
+- Fotos de productos/proveedores: se guardan SIEMPRE localmente (archivo + base64) y se sincronizan al servidor SOLO con licencia activa.
 
 ## Asistente
 
@@ -111,10 +118,14 @@ Ver [`docs/ASSISTANT.md`](docs/ASSISTANT.md).
 
 1. Aplica `supabase/migrations/20261023000100_initial_shop.sql`.
 2. Aplica `supabase/migrations/20261129000100_generic_catalog.sql`.
-3. Desactiva registros públicos y crea el usuario propietario en Authentication.
-4. La API usa la secret key solo en el servidor; la app usa la publishable key.
+3. Aplica `supabase/migrations/20261130000100_entitlements.sql` (licencias).
+4. Aplica `supabase/migrations/20261130000200_photos.sql` (fotos sincronizadas).
+5. Desactiva registros públicos y crea el usuario propietario en Authentication.
+6. La API usa la secret key solo en el servidor; la app usa la publishable key.
 
-Más detalles en [`docs/SUPABASE.md`](docs/SUPABASE.md) y [`docs/DATABASE.md`](docs/DATABASE.md).
+Estado del proyecto remoto, variables y pasos para levantar todo en
+[`docs/SETUP.md`](docs/SETUP.md). Más detalles en
+[`docs/SUPABASE.md`](docs/SUPABASE.md) y [`docs/DATABASE.md`](docs/DATABASE.md).
 
 ## Docker
 

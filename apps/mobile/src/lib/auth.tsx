@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { clearAssistantConfig } from './assistant';
+import { setActiveOwner } from './api';
 import { persister, queryClient } from './query';
 import { supabase, supabaseConfigured } from './supabase';
 
@@ -25,6 +26,14 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+
+  // El dueño de la tienda local: `shop_owner` para colaboradores, o el propio
+  // usuario. Se fija antes de renderizar a los hijos para que sus consultas ya
+  // tengan la clave correcta.
+  const assignedOwner = session?.user.app_metadata?.shop_owner;
+  setActiveOwner(
+    typeof assignedOwner === 'string' ? assignedOwner : (session?.user.id ?? null),
+  );
 
   useEffect(() => {
     if (!supabase) {

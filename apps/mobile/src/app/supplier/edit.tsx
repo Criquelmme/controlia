@@ -3,8 +3,7 @@ import * as Crypto from 'expo-crypto';
 import * as Location from 'expo-location';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronLeft, MapPin } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
-import {
+import { useEffect, useState } from 'react';import {
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -16,9 +15,19 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, Field } from '@/components/ui';
-import { getShop, sendCommand, type ShopResponse } from '@/lib/api';
+import {
+  activeOwnerId,
+  assistantScan,
+  getShop,
+  sendCommand,
+  type ScanResult,
+  type ShopResponse,
+} from '@/lib/api';
+import { loadAssistantConfig } from '@/lib/assistant';
 import { useAuth } from '@/lib/auth';
 import { openMaps } from '@/lib/maps';
+import { capturePhoto, type CapturedPhoto, type PhotoSource } from '@/lib/scan';
+import { hasEntitlement, syncPhotos } from '@/lib/sync';
 import { colors, spacing } from '@/theme';
 
 type Form = {
@@ -51,6 +60,18 @@ const emptyForm: Form = {
   lat: '',
   lng: '',
   accuracy: null,
+};
+
+type SupplierScanFields = {
+  name?: string;
+  contactName?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  taxId?: string;
+  website?: string;
+  paymentTerms?: string;
+  notes?: string;
 };
 
 export default function SupplierEditScreen() {
@@ -95,6 +116,116 @@ export default function SupplierEditScreen() {
   function applyShopResponse(data: ShopResponse) {
     queryClient.setQueryData(['shop', session?.user.id], data);
     router.back();
+  }
+
+  const scan = useMutation({
+    mutationFn: async ({
+      image,
+      config,
+    }: {
+      image: string;
+      config: NonNullable<Awaited<ReturnType<typeof loadAssistantConfig>>>;
+    }) =>
+      assistantScan(
+        token,
+        config.key,
+        config.provider,
+        config.model,
+        'supplier',
+        image,
+      ),
+    onSuccess: (result) => {
+      if (result) confirmScan(result);
+    },
+    onError: (error) =>
+      Alert.alert(
+        'No pudimos leer la foto',
+        error instanceof Error ? error.message : 'Intenta nuevamente.',
+      ),
+  });
+
+  async function startScan(source: PhotoSource) {
+    // 1) Capturar la foto y guardarla localmente SIEMPRE (archivo + base64),
+    //    sin depender de licencia ni de que la IA funcione.
+    let photo: CapturedPhoto | null = null;
+    try {
+      photo = await capturePhoto(
+        source,
+        'supplier',
+        activeOwnerId() ?? session?.user.id ?? '',
+        id ?? null,
+      );
+    } catch (error) {
+      Alert.alert(
+        'No pudimos leer la foto',
+        error instanceof Error ? error.message : 'Intenta nuevamente.',
+      );
+      return;
+    }
+    if (!photo) return;
+
+    // Sincronizar la foto al servidor SOLO con licencia activa (no bloquea).
+    void syncPhotos(token, activeOwnerId() ?? session?.user.id ?? '');
+
+    // 2) Escaneo con IA: requiere licencia activa + API key. No bloquea lo guardado.
+    if (!(await hasEntitlement(token))) {
+      Alert.alert(
+        'Requiere licencia',
+        'La IA requiere una licencia activa. Actívala en Más → Sincronización. La foto ya quedó guardada localmente.',
+        [
+          { text: 'Cancelar', style: 'cancel' },
+          { text: 'Ir a Más', onPress: () => router.push('/more') },
+        ],
+      );
+      return;
+    }
+    const config = await loadAssistantConfig();
+    if (!config?.key) {
+      Alert.alert(
+        'Falta configurar la IA',
+        'Configura proveedor, modelo y API key en la pantalla Asistente. La foto ya quedó guardada localmente.',
+        [
+          { text: 'Cancelar', style: 'cancel' },
+          { text: 'Ir a Asistente', onPress: () => router.push('/assistant') },
+        ],
+      );
+      return;
+    }
+    scan.mutate({ image: photo.dataUrl, config });
+  }
+
+  function confirmScan(result: ScanResult) {
+    const text = result.visibleText
+      ? `\n\nTexto leído: ${result.visibleText.slice(0, 200)}`
+      : '';
+    Alert.alert(
+      '¿Es este proveedor?',
+      `${result.summary}${text}\n\nSe completarán solo los campos vacíos.`,
+      [
+        { text: 'No', style: 'cancel' },
+        {
+          text: 'Sí, completar',
+          onPress: () => applyScan(result.fields as SupplierScanFields),
+        },
+      ],
+    );
+  }
+
+  function applyScan(fields: SupplierScanFields) {
+    const merge = (current: string, detected?: string) =>
+      current.trim() ? current : (detected ?? '');
+    setForm((current) => ({
+      ...current,
+      name: merge(current.name, fields.name),
+      contactName: merge(current.contactName, fields.contactName),
+      phone: merge(current.phone, fields.phone),
+      email: merge(current.email, fields.email),
+      address: merge(current.address, fields.address),
+      taxId: merge(current.taxId, fields.taxId),
+      website: merge(current.website, fields.website),
+      paymentTerms: merge(current.paymentTerms, fields.paymentTerms),
+      notes: merge(current.notes, fields.notes),
+    }));
   }
 
   const save = useMutation({
@@ -201,10 +332,10 @@ export default function SupplierEditScreen() {
   const lng = Number(form.lng);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        behavior="padding">
         <ScrollView
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled">
@@ -217,6 +348,28 @@ export default function SupplierEditScreen() {
               {existing ? 'Editar proveedor' : 'Nuevo proveedor'}
             </Text>
           </View>
+
+          <Card style={styles.section}>
+            <Text style={styles.sectionTitle}>Escanear con IA</Text>
+            <Text style={styles.helper}>
+              Toma una foto de la tarjeta, letrero o documento del proveedor. Primero
+              se lee el texto visible y, si no alcanza, se interpreta la imagen.
+            </Text>
+            <View style={styles.locationActions}>
+              <Button
+                label={scan.isPending ? 'Leyendo foto…' : 'Tomar foto'}
+                variant="secondary"
+                loading={scan.isPending}
+                onPress={() => void startScan('camera')}
+              />
+              <Button
+                label="Elegir imagen"
+                variant="ghost"
+                disabled={scan.isPending}
+                onPress={() => void startScan('library')}
+              />
+            </View>
+          </Card>
 
           <Card style={styles.section}>
             <Text style={styles.sectionTitle}>Datos de contacto</Text>

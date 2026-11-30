@@ -172,7 +172,7 @@ export type PriceChange = {
     fromPrice: number;
     toPrice: number;
     fromPercent?: number;
-    toPercent: number;
+    toPercent?: number;
   }[];
 };
 
@@ -469,6 +469,25 @@ function findVariantBySignature(
   );
 }
 
+const AUTO_SKU_PREFIX = 'SKU-';
+
+/** Siguiente SKU libre con formato SKU-0001, SKU-0002, … */
+export function nextSku(shop: Shop): string {
+  const used = new Set(
+    shop.variants
+      .map((variant) => variant.sku?.trim().toUpperCase())
+      .filter((value): value is string => Boolean(value)),
+  );
+  let max = 0;
+  for (const sku of used) {
+    const match = /^SKU-(\d{4,})$/.exec(sku);
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+  let next = max + 1;
+  while (used.has(`${AUTO_SKU_PREFIX}${String(next).padStart(4, '0')}`)) next += 1;
+  return `${AUTO_SKU_PREFIX}${String(next).padStart(4, '0')}`;
+}
+
 function checkSku(shop: Shop, sku: string | undefined, excludeId?: string) {
   if (!sku) return;
   const key = sku.toLocaleLowerCase();
@@ -591,9 +610,10 @@ function saveVariant(
     : existing?.supplierId;
   supplier(shop, supplierId);
 
-  const sku = payload.sku !== undefined
+  const requestedSku = payload.sku !== undefined
     ? optionalStr(payload.sku, 'SKU', 64)
     : existing?.sku;
+  const sku = requestedSku ?? (existing ? undefined : nextSku(shop));
   checkSku(shop, sku, existing?.id);
 
   const barcode = payload.barcode !== undefined
@@ -608,16 +628,48 @@ function saveVariant(
     ? percent(payload.profitPercent, 'Porcentaje de ganancia')
     : existing?.profitPercent;
   const mode = priceMode(payload.priceMode, existing?.priceMode ?? 'markup');
+  const roundingMode = rounding(payload.rounding);
+  const directPrice = payload.priceSource === 'direct';
+  const priceTouched =
+    payload.priceSource !== undefined ||
+    payload.price !== undefined ||
+    payload.purchasePrice !== undefined ||
+    payload.profitPercent !== undefined ||
+    payload.priceMode !== undefined ||
+    payload.rounding !== undefined;
 
   let price: number;
-  if (purchasePrice !== undefined && profit !== undefined) {
-    price = salePrice(purchasePrice, profit, mode);
+  if (!priceTouched && existing) {
+    price = existing.price;
+  } else if (directPrice) {
+    price = num(payload.price, 'Precio de venta', 1);
+  } else if (purchasePrice !== undefined && profit !== undefined) {
+    price = salePrice(purchasePrice, profit, mode, roundingMode);
   } else if (payload.price !== undefined) {
     price = num(payload.price, 'Precio de venta', 1);
   } else if (existing) {
     price = existing.price;
   } else {
     return fail('Precio de venta: registra costo y margen, o un precio.');
+  }
+
+  if (existing && price !== existing.price) {
+    shop.priceChanges.push({
+      id: crypto.randomUUID(),
+      at,
+      mode,
+      rounding: roundingMode,
+      items: [
+        {
+          variantId: existing.id,
+          fromPrice: existing.price,
+          toPrice: price,
+          fromPercent: existing.profitPercent,
+          toPercent: profit,
+        },
+      ],
+    });
+    shop.priceChanges = shop.priceChanges.slice(-200);
   }
 
   const stock = existing

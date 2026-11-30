@@ -1,5 +1,13 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsObject, IsString, Length } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsObject,
+  IsString,
+  Length,
+  ValidateNested,
+} from 'class-validator';
 
 export class CommandDto {
   @ApiProperty({
@@ -31,4 +39,16 @@ export class CommandDto {
   })
   @IsObject()
   payload: Record<string, unknown>;
+}
+
+export class SyncDto {
+  @ApiProperty({
+    type: [CommandDto],
+    description: 'Comandos pendientes del dispositivo (máximo 500).',
+  })
+  @IsArray()
+  @ArrayMaxSize(500)
+  @ValidateNested({ each: true })
+  @Type(() => CommandDto)
+  commands: CommandDto[];
 }

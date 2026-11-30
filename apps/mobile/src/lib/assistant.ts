@@ -22,7 +22,7 @@ export const DEFAULT_MODELS: Record<AssistantProvider, string> = {
   openai: 'gpt-4.1-mini',
   openrouter: 'openai/gpt-4.1-mini',
   groq: 'llama-3.3-70b-versatile',
-  deepseek: 'deepseek-chat',
+  deepseek: 'deepseek-flash',
   mistral: 'mistral-small-latest',
   together: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
 };

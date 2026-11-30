@@ -1,11 +1,14 @@
 import { useNetInfo } from '@react-native-community/netinfo';
+import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { ArrowUp, ChevronLeft, Sparkles } from 'lucide-react-native';
+import { ArrowUp, Check, ChevronDown, ChevronLeft, Sparkles } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Keyboard,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -14,11 +17,12 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Card, Chip, Field, SectionTitle } from '@/components/ui';
 import {
   assistantChat,
   assistantTest,
+  getEntitlement,
   type AssistantMessage,
   type AssistantProvider,
 } from '@/lib/api';
@@ -34,6 +38,33 @@ import { useAuth } from '@/lib/auth';
 import { colors, radius, spacing } from '@/theme';
 
 const PROVIDERS = Object.keys(PROVIDER_LABELS) as AssistantProvider[];
+
+type ModelOption = { id: string; vision?: boolean };
+
+const MODEL_OPTIONS: Record<AssistantProvider, ModelOption[]> = {
+  openai: [
+    { id: 'gpt-4.1-mini', vision: true },
+    { id: 'gpt-4.1', vision: true },
+    { id: 'gpt-4o-mini', vision: true },
+  ],
+  openrouter: [
+    { id: 'openai/gpt-4.1-mini', vision: true },
+    { id: 'google/gemini-2.5-flash', vision: true },
+  ],
+  groq: [{ id: 'llama-3.3-70b-versatile' }, { id: 'llama-3.1-8b-instant' }],
+  deepseek: [
+    { id: 'deepseek-flash', vision: true },
+    { id: 'deepseek-v4-pro' },
+  ],
+  mistral: [
+    { id: 'mistral-small-latest' },
+    { id: 'mistral-large-latest' },
+    { id: 'pixtral-large-latest', vision: true },
+  ],
+  together: [
+    { id: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' },
+  ],
+};
 
 const SUGGESTIONS = [
   '¿Qué se vendió hoy?',
@@ -52,6 +83,7 @@ const GREETING: AssistantMessage = {
 export default function AssistantScreen() {
   const router = useRouter();
   const net = useNetInfo();
+  const insets = useSafeAreaInsets();
   const { session } = useAuth();
   const token = session?.access_token ?? '';
   const [config, setConfig] = useState<AssistantConfig | null | undefined>(undefined);
@@ -59,6 +91,22 @@ export default function AssistantScreen() {
   const [messages, setMessages] = useState<AssistantMessage[]>([GREETING]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  const entitlement = useQuery({
+    queryKey: ['entitlement', session?.user.id],
+    queryFn: () => getEntitlement(token),
+    enabled: Boolean(token),
+  });
+
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
 
   useEffect(() => {
     void loadAssistantConfig().then((value) => {
@@ -132,6 +180,23 @@ export default function AssistantScreen() {
     );
   }
 
+  if (entitlement.data && !entitlement.data.active) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <View style={styles.center}>
+          <Card style={styles.section}>
+            <Text style={styles.heading}>Función con licencia</Text>
+            <Text style={styles.hint}>
+              La IA con tu propia API key requiere una licencia activa. Actívala
+              en Más → Sincronización.
+            </Text>
+            <Button label="Ver licencia" onPress={() => router.push('/more')} />
+          </Card>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
@@ -163,8 +228,8 @@ export default function AssistantScreen() {
 
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={8}>
+        behavior="padding"
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}>
         <ScrollView contentContainerStyle={styles.chat}>
           <View style={styles.notice}>
             <Sparkles size={15} color={colors.primaryDark} />
@@ -210,7 +275,11 @@ export default function AssistantScreen() {
           ) : null}
         </ScrollView>
 
-        <View style={styles.inputBar}>
+        <View
+          style={[
+            styles.inputBar,
+            { paddingBottom: spacing.md + (keyboardOpen ? 0 : insets.bottom) },
+          ]}>
           <TextInput
             value={input}
             onChangeText={setInput}
@@ -250,10 +319,31 @@ function AssistantSetup({
   const [key, setKey] = useState(initial?.key ?? '');
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [customModel, setCustomModel] = useState(
+    initial ? !MODEL_OPTIONS[initial.provider].some((item) => item.id === initial.model) : false,
+  );
+  const [fetchedModels, setFetchedModels] = useState<string[]>([]);
+  const insets = useSafeAreaInsets();
+
+  const modelOptions: ModelOption[] = [
+    ...MODEL_OPTIONS[provider],
+    ...fetchedModels
+      .filter((id) => !MODEL_OPTIONS[provider].some((item) => item.id === id))
+      .map((id) => ({ id })),
+  ];
 
   function selectProvider(next: AssistantProvider) {
     setProvider(next);
     setModel(DEFAULT_MODELS[next]);
+    setCustomModel(false);
+    setFetchedModels([]);
+  }
+
+  function selectModel(id: string) {
+    setModel(id);
+    setCustomModel(false);
+    setPickerOpen(false);
   }
 
   async function test() {
@@ -264,12 +354,12 @@ function AssistantSetup({
     setTesting(true);
     try {
       const result = await assistantTest(token, key.trim(), provider, model);
-      Alert.alert(
-        'Conexión correcta',
-        result.models.length
-          ? `Modelos disponibles: ${result.models.slice(0, 6).join(', ')}`
-          : 'La clave respondió correctamente.',
-      );
+      if (result.models.length) {
+        setFetchedModels(result.models);
+        setPickerOpen(true);
+      } else {
+        Alert.alert('Conexión correcta', 'La clave respondió correctamente.');
+      }
     } catch (error) {
       Alert.alert(
         'No pudimos conectar',
@@ -309,10 +399,10 @@ function AssistantSetup({
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        behavior="padding">
         <ScrollView
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled">
@@ -333,13 +423,22 @@ function AssistantSetup({
                 />
               ))}
             </View>
-            <Field
-              label="Modelo"
-              value={model}
-              onChangeText={setModel}
-              placeholder={DEFAULT_MODELS[provider]}
-              autoCapitalize="none"
-            />
+            <Text style={styles.fieldLabel}>Modelo</Text>
+            <Pressable style={styles.select} onPress={() => setPickerOpen(true)}>
+              <Text style={styles.selectValue}>
+                {customModel ? 'Otro modelo (personalizado)' : model}
+              </Text>
+              <ChevronDown size={16} color={colors.textMuted} />
+            </Pressable>
+            {customModel ? (
+              <Field
+                label="Identificador del modelo"
+                value={model}
+                onChangeText={setModel}
+                placeholder={DEFAULT_MODELS[provider]}
+                autoCapitalize="none"
+              />
+            ) : null}
             <Field
               label="API key del proveedor"
               value={key}
@@ -377,6 +476,55 @@ function AssistantSetup({
           ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <Modal
+        visible={pickerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPickerOpen(false)}>
+        <Pressable style={styles.backdrop} onPress={() => setPickerOpen(false)}>
+          <Pressable
+            style={[styles.sheet, { paddingBottom: spacing.lg + insets.bottom }]}
+            onPress={(event) => event.stopPropagation()}>
+            <Text style={styles.sheetTitle}>
+              Modelo · {PROVIDER_LABELS[provider]}
+            </Text>
+            <Text style={styles.sheetHint}>
+              {fetchedModels.length
+                ? 'Conexión correcta. Elige un modelo de la lista del proveedor; los marcados con “visión” aceptan fotos.'
+                : 'Los marcados con “visión” aceptan fotos para el escaneo.'}
+            </Text>
+            <ScrollView style={styles.sheetList} keyboardShouldPersistTaps="handled">
+              {modelOptions.map((option) => (
+                <Pressable
+                  key={option.id}
+                  style={styles.option}
+                  onPress={() => selectModel(option.id)}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.optionText}>{option.id}</Text>
+                    {option.vision ? (
+                      <Text style={styles.optionMeta}>visión · puede leer fotos</Text>
+                    ) : null}
+                  </View>
+                  {!customModel && model === option.id ? (
+                    <Check size={18} color={colors.primary} />
+                  ) : null}
+                </Pressable>
+              ))}
+              <Pressable
+                style={styles.option}
+                onPress={() => {
+                  setCustomModel(true);
+                  setPickerOpen(false);
+                }}>
+                <Text style={[styles.optionText, { color: colors.primary }]}>
+                  Otro modelo…
+                </Text>
+              </Pressable>
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -462,4 +610,49 @@ const styles = StyleSheet.create({
   fieldLabel: { fontSize: 13, fontWeight: '600', color: colors.text, marginBottom: 6 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md },
   hint: { fontSize: 12, color: colors.textMuted, lineHeight: 18 },
+  select: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 14,
+    marginBottom: spacing.md,
+  },
+  selectValue: { color: colors.text, fontSize: 15, flex: 1 },
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(16, 24, 40, 0.45)',
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    paddingTop: spacing.lg,
+    paddingHorizontal: spacing.lg,
+    maxHeight: '78%',
+  },
+  sheetTitle: { fontSize: 18, fontWeight: '800', color: colors.text },
+  sheetHint: {
+    fontSize: 12,
+    color: colors.textMuted,
+    marginTop: 4,
+    marginBottom: spacing.sm,
+  },
+  sheetList: { maxHeight: 380 },
+  option: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  optionText: { fontSize: 15, color: colors.text, fontWeight: '600' },
+  optionMeta: { fontSize: 11, color: colors.textMuted, marginTop: 2 },
 });

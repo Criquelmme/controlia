@@ -10,7 +10,7 @@ import { ApiExceptionFilter } from './common/api-exception.filter';
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
-    new FastifyAdapter({ bodyLimit: 100_000 }),
+    new FastifyAdapter({ bodyLimit: 8_000_000 }),
   );
 
   app.useGlobalPipes(

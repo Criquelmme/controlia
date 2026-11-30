@@ -1,8 +1,16 @@
 import { Tabs } from 'expo-router';
 import { Home, Package, ShoppingBag, Truck, UserRound } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAutoSync } from '@/lib/sync';
 import { colors } from '@/theme';
 
+const TAB_BAR_CONTENT_HEIGHT = 64;
+const TAB_BAR_PADDING_BOTTOM = 8;
+
 export default function TabsLayout() {
+  const insets = useSafeAreaInsets();
+  useAutoSync();
+
   return (
     <Tabs
       screenOptions={{
@@ -12,9 +20,9 @@ export default function TabsLayout() {
         tabBarStyle: {
           backgroundColor: colors.surface,
           borderTopColor: colors.border,
-          height: 64,
+          height: TAB_BAR_CONTENT_HEIGHT + insets.bottom,
           paddingTop: 6,
-          paddingBottom: 8,
+          paddingBottom: TAB_BAR_PADDING_BOTTOM + insets.bottom,
         },
         tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
       }}>

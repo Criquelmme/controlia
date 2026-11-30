@@ -14,11 +14,12 @@ export const formatDate = (value?: string) =>
       }).format(new Date(value.length === 10 ? `${value}T12:00:00` : value))
     : 'Sin fecha';
 
-export const formatDateTime = (value?: number) =>
+export const formatDateTime = (value?: number | string) =>
   value
     ? new Intl.DateTimeFormat('es-CL', {
         day: '2-digit',
         month: '2-digit',
+        year: 'numeric',
         hour: '2-digit',
         minute: '2-digit',
       }).format(new Date(value))

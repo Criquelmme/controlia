@@ -21,7 +21,7 @@ export default function CategoriesScreen() {
   const variants = query.data?.shop.variants ?? [];
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <ScrollView contentContainerStyle={styles.content}>
         <Pressable style={styles.back} onPress={() => router.back()}>
           <ChevronLeft size={18} color={colors.primary} />

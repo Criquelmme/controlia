@@ -1,9 +1,9 @@
-import { salePrice, type PriceMode } from '@controlia/domain';
+import { nextSku, salePrice, type PriceMode, type Rounding } from '@controlia/domain';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronLeft, Plus, Trash2 } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -16,12 +16,33 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, Chip, Field, Segmented } from '@/components/ui';
-import { getShop, sendCommand, type ShopResponse } from '@/lib/api';
+import {
+  activeOwnerId,
+  assistantScan,
+  getShop,
+  sendCommand,
+  type ScanResult,
+  type ShopResponse,
+} from '@/lib/api';
+import { loadAssistantConfig } from '@/lib/assistant';
 import { useAuth } from '@/lib/auth';
-import { money } from '@/lib/format';
+import { formatDateTime, money } from '@/lib/format';
+import { capturePhoto, type CapturedPhoto, type PhotoSource } from '@/lib/scan';
+import { hasEntitlement, syncPhotos } from '@/lib/sync';
 import { colors, spacing } from '@/theme';
 
 type Attr = { name: string; value: string };
+
+type ProductScanFields = {
+  name?: string;
+  category?: string;
+  sku?: string;
+  barcode?: string;
+  unit?: string;
+  purchasePrice?: number;
+  suggestedPrice?: number;
+  attributes?: Attr[];
+};
 
 type Form = {
   name: string;
@@ -33,6 +54,9 @@ type Form = {
   purchasePrice: string;
   profitPercent: string;
   priceMode: PriceMode;
+  priceInput: 'formula' | 'direct';
+  salePriceInput: string;
+  rounding: Rounding;
   stock: string;
   minStock: string;
   attributes: Attr[];
@@ -48,6 +72,9 @@ const emptyForm: Form = {
   purchasePrice: '',
   profitPercent: '',
   priceMode: 'markup',
+  priceInput: 'formula',
+  salePriceInput: '',
+  rounding: 'none',
   stock: '0',
   minStock: '',
   attributes: [],
@@ -71,6 +98,26 @@ export default function ProductEditScreen() {
   const categories = (shop?.categories ?? []).filter((category) => category.active);
   const suppliers = (shop?.suppliers ?? []).filter((supplier) => supplier.active);
 
+  const priceHistory = useMemo(() => {
+    if (!id) return [];
+    return (shop?.priceChanges ?? [])
+      .flatMap((change) =>
+        change.items
+          .filter((item) => item.variantId === id)
+          .map((item) => ({
+            key: `${change.id}-${item.variantId}`,
+            at: change.at,
+            mode: change.mode,
+            rounding: change.rounding,
+            fromPrice: item.fromPrice,
+            toPrice: item.toPrice,
+            toPercent: item.toPercent,
+          })),
+      )
+      .sort((a, b) => b.at.localeCompare(a.at))
+      .slice(0, 8);
+  }, [shop?.priceChanges, id]);
+
   useEffect(() => {
     if (!existing) return;
     setForm({
@@ -84,6 +131,12 @@ export default function ProductEditScreen() {
       profitPercent:
         existing.profitPercent !== undefined ? String(existing.profitPercent) : '',
       priceMode: existing.priceMode ?? 'markup',
+      priceInput:
+        existing.purchasePrice !== undefined && existing.profitPercent !== undefined
+          ? 'formula'
+          : 'direct',
+      salePriceInput: String(existing.price),
+      rounding: 'none',
       stock: String(existing.stock),
       minStock: existing.minStock !== undefined ? String(existing.minStock) : '',
       attributes:
@@ -124,22 +177,181 @@ export default function ProductEditScreen() {
     }));
   }
 
+  const scan = useMutation({
+    mutationFn: async ({
+      image,
+      config,
+    }: {
+      image: string;
+      config: NonNullable<Awaited<ReturnType<typeof loadAssistantConfig>>>;
+    }) =>
+      assistantScan(
+        token,
+        config.key,
+        config.provider,
+        config.model,
+        'product',
+        image,
+      ),
+    onSuccess: (result) => {
+      if (result) confirmScan(result);
+    },
+    onError: (error) =>
+      Alert.alert(
+        'No pudimos leer la foto',
+        error instanceof Error ? error.message : 'Intenta nuevamente.',
+      ),
+  });
+
+  async function startScan(source: PhotoSource) {
+    // 1) Capturar la foto y guardarla localmente SIEMPRE (archivo + base64),
+    //    sin depender de licencia ni de que la IA funcione.
+    let photo: CapturedPhoto | null = null;
+    try {
+      photo = await capturePhoto(
+        source,
+        'product',
+        activeOwnerId() ?? session?.user.id ?? '',
+        id ?? null,
+      );
+    } catch (error) {
+      Alert.alert(
+        'No pudimos leer la foto',
+        error instanceof Error ? error.message : 'Intenta nuevamente.',
+      );
+      return;
+    }
+    if (!photo) return;
+
+    // Sincronizar la foto al servidor SOLO con licencia activa (no bloquea).
+    void syncPhotos(token, activeOwnerId() ?? session?.user.id ?? '');
+
+    // 2) Escaneo con IA: requiere licencia activa + API key. No bloquea lo guardado.
+    if (!(await hasEntitlement(token))) {
+      Alert.alert(
+        'Requiere licencia',
+        'La IA requiere una licencia activa. Actívala en Más → Sincronización. La foto ya quedó guardada localmente.',
+        [
+          { text: 'Cancelar', style: 'cancel' },
+          { text: 'Ir a Más', onPress: () => router.push('/more') },
+        ],
+      );
+      return;
+    }
+    const config = await loadAssistantConfig();
+    if (!config?.key) {
+      Alert.alert(
+        'Falta configurar la IA',
+        'Configura proveedor, modelo y API key en la pantalla Asistente. La foto ya quedó guardada localmente.',
+        [
+          { text: 'Cancelar', style: 'cancel' },
+          { text: 'Ir a Asistente', onPress: () => router.push('/assistant') },
+        ],
+      );
+      return;
+    }
+    scan.mutate({ image: photo.dataUrl, config });
+  }
+
+  function confirmScan(result: ScanResult) {
+    const fields = result.fields as ProductScanFields;
+    const text = result.visibleText
+      ? `\n\nTexto leído: ${result.visibleText.slice(0, 200)}`
+      : '';
+    const price = fields.suggestedPrice
+      ? `\n\nPrecio visible: ${money(fields.suggestedPrice)}. Ingrésalo como precio de venta si corresponde.`
+      : '';
+    Alert.alert(
+      '¿Es este producto?',
+      `${result.summary}${text}${price}\n\nSe completarán solo los campos vacíos. Revisa costo y margen antes de guardar.`,
+      [
+        { text: 'No', style: 'cancel' },
+        { text: 'Sí, completar', onPress: () => applyScan(fields) },
+      ],
+    );
+  }
+
+  function applyScan(fields: ProductScanFields) {
+    const normalize = (value: string) =>
+      value.trim().toLocaleLowerCase();
+    const category = fields.category
+      ? categories.find((item) => normalize(item.name) === normalize(fields.category!))
+      : undefined;
+
+    setForm((current) => {
+      const merge = (value: string, detected?: string) =>
+        value.trim() ? value : (detected ?? '');
+      const detected = (fields.attributes ?? []).filter(
+        (attr) => attr.name?.trim() && attr.value?.trim(),
+      );
+      const hasAttributes = current.attributes.some(
+        (attr) => attr.name.trim() && attr.value.trim(),
+      );
+      let attributes = current.attributes;
+      if (!hasAttributes && detected.length) {
+        attributes = category?.attributes.length
+          ? category.attributes.map((name) => ({
+              name,
+              value:
+                detected.find(
+                  (attr) => normalize(attr.name) === normalize(name),
+                )?.value ?? '',
+            }))
+          : detected;
+      } else if (!hasAttributes && category?.attributes.length) {
+        attributes = category.attributes.map((name) => ({ name, value: '' }));
+      }
+
+      return {
+        ...current,
+        name: merge(current.name, fields.name),
+        sku: merge(current.sku, fields.sku),
+        barcode: merge(current.barcode, fields.barcode),
+        unit: existing ? current.unit : (fields.unit || current.unit),
+        purchasePrice: merge(
+          current.purchasePrice,
+          fields.purchasePrice ? String(fields.purchasePrice) : undefined,
+        ),
+        salePriceInput:
+          current.priceInput === 'direct' &&
+          !current.salePriceInput.trim() &&
+          fields.suggestedPrice
+            ? String(fields.suggestedPrice)
+            : current.salePriceInput,
+        categoryId: current.categoryId || category?.id || '',
+        attributes,
+      };
+    });
+  }
+
   const cost = Number(form.purchasePrice);
   const profit = Number(form.profitPercent);
+  const directPrice = Number(form.salePriceInput);
   let preview: number | null = null;
-  if (form.purchasePrice.trim() && form.profitPercent.trim() && cost > 0) {
+  if (form.priceInput === 'direct') {
+    preview =
+      form.salePriceInput.trim() && Number.isFinite(directPrice) && directPrice > 0
+        ? Math.round(directPrice)
+        : null;
+  } else if (form.purchasePrice.trim() && form.profitPercent.trim() && cost > 0) {
     try {
-      preview = salePrice(cost, profit, form.priceMode, 'none');
+      preview = salePrice(cost, profit, form.priceMode, form.rounding);
     } catch {
       preview = null;
     }
   }
+  const gain = preview !== null && cost > 0 && preview > cost ? preview - cost : null;
+  const gainPercent = gain !== null && preview ? (gain / preview) * 100 : null;
 
   const save = useMutation({
     mutationFn: () => {
       if (!form.name.trim()) throw new Error('Ingresa el nombre del producto.');
-      if (!cost || cost <= 0) throw new Error('Ingresa el precio de compra.');
-      if (!form.profitPercent.trim()) throw new Error('Ingresa el porcentaje de ganancia.');
+      if (form.priceInput === 'formula') {
+        if (!cost || cost <= 0) throw new Error('Ingresa el precio de compra.');
+        if (!form.profitPercent.trim()) throw new Error('Ingresa el porcentaje de ganancia.');
+      } else if (!form.salePriceInput.trim() || !Number.isFinite(directPrice) || directPrice <= 0) {
+        throw new Error('Ingresa el precio de venta.');
+      }
       return sendCommand(token, {
         id: Crypto.randomUUID(),
         kind: 'variant.save',
@@ -151,9 +363,31 @@ export default function ProductEditScreen() {
           sku: form.sku,
           barcode: form.barcode,
           unit: form.unit,
-          purchasePrice: cost,
-          profitPercent: profit,
-          priceMode: form.priceMode,
+          ...(form.priceInput === 'direct'
+            ? {
+                priceSource: 'direct',
+                price: Math.round(directPrice),
+                ...(form.purchasePrice.trim() && cost > 0
+                  ? {
+                      purchasePrice: cost,
+                      ...(Math.round(directPrice) > cost
+                        ? {
+                            profitPercent:
+                              Math.round(
+                                ((Math.round(directPrice) - cost) / cost) * 1000,
+                              ) / 10,
+                            priceMode: 'markup' as PriceMode,
+                          }
+                        : {}),
+                    }
+                  : {}),
+              }
+            : {
+                purchasePrice: cost,
+                profitPercent: profit,
+                priceMode: form.priceMode,
+                rounding: form.rounding,
+              }),
           ...(existing
             ? {}
             : { stock: form.stock.trim() ? Number(form.stock) : 0 }),
@@ -176,10 +410,10 @@ export default function ProductEditScreen() {
   });
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        behavior="padding">
         <ScrollView
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled">
@@ -194,6 +428,28 @@ export default function ProductEditScreen() {
           </View>
 
           <Card style={styles.section}>
+            <Text style={styles.sectionTitle}>Escanear con IA</Text>
+            <Text style={styles.hint}>
+              Fotografía el producto, su empaque o la etiqueta de precio. Primero se
+              lee el texto visible y, si no alcanza, se interpreta la imagen.
+            </Text>
+            <View style={styles.scanActions}>
+              <Button
+                label={scan.isPending ? 'Leyendo foto…' : 'Tomar foto'}
+                variant="secondary"
+                loading={scan.isPending}
+                onPress={() => void startScan('camera')}
+              />
+              <Button
+                label="Elegir imagen"
+                variant="ghost"
+                disabled={scan.isPending}
+                onPress={() => void startScan('library')}
+              />
+            </View>
+          </Card>
+
+          <Card style={styles.section}>
             <Text style={styles.sectionTitle}>Producto</Text>
             <Field
               label="Nombre"
@@ -206,8 +462,13 @@ export default function ProductEditScreen() {
               label="SKU"
               value={form.sku}
               onChangeText={(value) => set('sku', value)}
-              placeholder="POL-M-AZ"
+              placeholder={
+                existing ? 'Sin SKU' : `Automático: ${shop ? nextSku(shop) : 'SKU-0001'}`
+              }
             />
+            <Text style={styles.hint}>
+              Déjalo vacío y se asigna el siguiente SKU automáticamente.
+            </Text>
             <Field
               label="Código de barras"
               value={form.barcode}
@@ -290,35 +551,123 @@ export default function ProductEditScreen() {
 
           <Card style={styles.section}>
             <Text style={styles.sectionTitle}>Precio</Text>
+            <Segmented
+              value={form.priceInput}
+              onChange={(value) => set('priceInput', value)}
+              options={[
+                { value: 'formula', label: 'Costo + %' },
+                { value: 'direct', label: 'Precio directo' },
+              ]}
+            />
             <Field
-              label="Precio de compra (CLP)"
+              label={
+                form.priceInput === 'direct'
+                  ? 'Precio de compra (opcional, CLP)'
+                  : 'Precio de compra (CLP)'
+              }
               value={form.purchasePrice}
               onChangeText={(value) => set('purchasePrice', value)}
               keyboardType="number-pad"
               placeholder="10000"
             />
-            <Field
-              label={form.priceMode === 'markup' ? '% de ganancia sobre costo' : '% de margen sobre venta'}
-              value={form.profitPercent}
-              onChangeText={(value) => set('profitPercent', value)}
-              keyboardType="numbers-and-punctuation"
-              placeholder="30"
-            />
-            <Segmented
-              value={form.priceMode}
-              onChange={(value) => set('priceMode', value)}
-              options={[
-                { value: 'markup', label: 'Sobre costo' },
-                { value: 'margin', label: 'Sobre venta' },
-              ]}
-            />
+            {form.priceInput === 'formula' ? (
+              <>
+                <Field
+                  label={
+                    form.priceMode === 'markup'
+                      ? '% de ganancia sobre costo'
+                      : '% de margen sobre venta'
+                  }
+                  value={form.profitPercent}
+                  onChangeText={(value) => set('profitPercent', value)}
+                  keyboardType="numbers-and-punctuation"
+                  placeholder="30"
+                />
+                <Segmented
+                  value={form.priceMode}
+                  onChange={(value) => set('priceMode', value)}
+                  options={[
+                    { value: 'markup', label: 'Sobre costo' },
+                    { value: 'margin', label: 'Sobre venta' },
+                  ]}
+                />
+                <Text style={styles.fieldLabel}>Redondeo</Text>
+                <Segmented
+                  value={form.rounding}
+                  onChange={(value) => set('rounding', value)}
+                  options={[
+                    { value: 'none', label: 'Exacto' },
+                    { value: '100', label: '100' },
+                    { value: '500', label: '500' },
+                    { value: '990', label: '990' },
+                  ]}
+                />
+              </>
+            ) : (
+              <Field
+                label="Precio de venta (CLP)"
+                value={form.salePriceInput}
+                onChangeText={(value) => set('salePriceInput', value)}
+                keyboardType="number-pad"
+                placeholder="12990"
+              />
+            )}
             <View style={styles.preview}>
-              <Text style={styles.previewLabel}>Precio de venta calculado</Text>
-              <Text style={styles.previewValue}>
-                {preview === null ? 'Ingresa costo y margen' : money(preview)}
+              <Text style={styles.previewLabel}>
+                {form.priceInput === 'direct'
+                  ? 'Precio de venta'
+                  : 'Precio de venta calculado'}
               </Text>
+              <Text style={styles.previewValue}>
+                {preview === null
+                  ? form.priceInput === 'direct'
+                    ? 'Ingresa el precio de venta'
+                    : 'Ingresa costo y %'
+                  : money(preview)}
+              </Text>
+              {gain !== null && gainPercent !== null ? (
+                <Text style={styles.previewNote}>
+                  Ganas {money(gain)} · {gainPercent.toFixed(1)}% del precio
+                </Text>
+              ) : null}
             </View>
           </Card>
+
+          {existing ? (
+            <Card style={styles.section}>
+              <Text style={styles.sectionTitle}>Historial de precios</Text>
+              {priceHistory.length ? (
+                priceHistory.map((item) => (
+                  <View key={item.key} style={styles.historyRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.historyDate}>{formatDateTime(item.at)}</Text>
+                      <Text style={styles.historyMeta}>
+                        {item.mode === 'margin'
+                          ? 'Margen sobre venta'
+                          : 'Ganancia sobre costo'}
+                        {item.toPercent !== undefined ? ` · ${item.toPercent}%` : ''}
+                        {item.rounding !== 'none' ? ` · redondeo ${item.rounding}` : ''}
+                      </Text>
+                    </View>
+                    <View style={styles.historyPrices}>
+                      <Text style={styles.historyFrom}>{money(item.fromPrice)}</Text>
+                      <Text
+                        style={[
+                          styles.historyTo,
+                          item.toPrice < item.fromPrice && { color: colors.red },
+                        ]}>
+                        {money(item.toPrice)}
+                      </Text>
+                    </View>
+                  </View>
+                ))
+              ) : (
+                <Text style={styles.hint}>
+                  Sin cambios de precio registrados. Se guardarán al modificar el precio.
+                </Text>
+              )}
+            </Card>
+          ) : null}
 
           <Card style={styles.section}>
             <Text style={styles.sectionTitle}>Inventario</Text>
@@ -383,6 +732,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.6,
   },
   section: { gap: 2 },
+  scanActions: { gap: spacing.sm, marginTop: spacing.sm },
   sectionRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -419,4 +769,26 @@ const styles = StyleSheet.create({
     color: colors.primaryDark,
     marginTop: 2,
   },
+  previewNote: {
+    fontSize: 12,
+    color: colors.textMuted,
+    marginTop: 2,
+  },
+  historyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingVertical: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  historyDate: { fontSize: 13, fontWeight: '600', color: colors.text },
+  historyMeta: { fontSize: 11, color: colors.textMuted, marginTop: 2 },
+  historyPrices: { alignItems: 'flex-end' },
+  historyFrom: {
+    fontSize: 12,
+    color: colors.textMuted,
+    textDecorationLine: 'line-through',
+  },
+  historyTo: { fontSize: 15, fontWeight: '700', color: colors.green },
 });

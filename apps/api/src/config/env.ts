@@ -9,6 +9,7 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('true')
     .transform((value) => value === 'true'),
+  LICENSE_CODES: z.string().optional().default(''),
 });
 
 export type Env = z.infer<typeof envSchema>;

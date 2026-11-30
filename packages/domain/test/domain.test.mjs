@@ -31,3 +31,39 @@ test('returns refund only delivered units, record method and date, and optionall
 test('returns require payment and cannot refund units that were not delivered',()=>{const x=setup(2),id=x.order(2);assert.throws(()=>x.run('refund.create',{orderId:id,lines:[{variantId:x.v,quantity:1,restock:true}],method:'cash',reason:'Devolución'}),/pagado/);x.run('payment.record',{orderId:id,method:'cash'});assert.throws(()=>x.run('refund.create',{orderId:id,lines:[{variantId:x.v,quantity:1,restock:true}],method:'cash',reason:'Devolución'}),/entregadas/);});
 test('sale price is calculated from purchase price and profit percentage',()=>{const x=setup(0);x.run('variant.create',{name:'Chaqueta',size:'M',color:'Azul',purchasePrice:9999,profitPercent:12.5,stock:0});const variant=x.state.variants.at(-1);assert.equal(variant.price,11249);assert.equal(variant.purchasePrice,9999);assert.equal(variant.profitPercent,12.5);});
 test('profit percentage accepts one decimal and rejects invalid or excessive prices',()=>{const x=setup(0);assert.throws(()=>x.run('variant.create',{name:'Pantalón',size:'M',color:'Negro',purchasePrice:10000,profitPercent:10.25,stock:0}),/hasta un decimal/);assert.throws(()=>x.run('variant.create',{name:'Pantalón',size:'M',color:'Negro',purchasePrice:1000000000,profitPercent:1,stock:0}),/Precio de venta/);});
+
+test('SKU is assigned automatically and continues the sequence',()=>{
+  let state=emptyShop();
+  const run=(payload)=>{state=applyCommand(state,{kind:'variant.create',payload,id:crypto.randomUUID()},at);return state;};
+  run({name:'Polera',purchasePrice:1000,profitPercent:0,stock:0});
+  run({name:'Poleron',purchasePrice:1000,profitPercent:0,stock:0});
+  run({name:'Gorra',purchasePrice:1000,profitPercent:0,stock:0,sku:'GOR-1'});
+  assert.equal(state.variants[0].sku,'SKU-0001');
+  assert.equal(state.variants[1].sku,'SKU-0002');
+  assert.equal(state.variants[2].sku,'GOR-1');
+  run({name:'Bufanda',purchasePrice:1000,profitPercent:0,stock:0});
+  assert.equal(state.variants[3].sku,'SKU-0003');
+});
+
+test('direct sale price overrides the formula and logs price history',()=>{
+  let state=emptyShop();
+  const run=(kind,payload)=>{state=applyCommand(state,{kind,payload,id:crypto.randomUUID()},at);return state;};
+  run('variant.create',{name:'Cable',purchasePrice:1000,profitPercent:0,stock:0});
+  const id=state.variants[0].id;
+  run('variant.save',{variantId:id,name:'Cable',priceSource:'direct',price:2500,purchasePrice:1000});
+  assert.equal(state.variants[0].price,2500);
+  assert.equal(state.priceChanges.length,1);
+  assert.equal(state.priceChanges[0].items[0].fromPrice,1000);
+  assert.equal(state.priceChanges[0].items[0].toPrice,2500);
+  run('variant.save',{variantId:id,name:'Cable nuevo'});
+  assert.equal(state.priceChanges.length,1);
+});
+
+test('rounding applies to the calculated sale price',()=>{
+  let state=emptyShop();
+  const run=(payload)=>{state=applyCommand(state,{kind:'variant.create',payload,id:crypto.randomUUID()},at);return state;};
+  run({name:'A',purchasePrice:9999,profitPercent:30,rounding:'990',stock:0});
+  run({name:'B',purchasePrice:9999,profitPercent:30,rounding:'none',stock:0});
+  assert.equal(state.variants[0].price,12990);
+  assert.equal(state.variants[1].price,12999);
+});

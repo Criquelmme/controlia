@@ -33,6 +33,54 @@ Todas son de solo lectura y se ejecutan contra la tienda del usuario autenticado
 
 Límites: 50 filas por herramienta, 6 pasos por pregunta, 45 segundos por llamada al proveedor.
 
+## Escaneo de fotos (visión)
+
+La app puede rellenar la ficha de un proveedor o producto a partir de una foto.
+
+- Endpoint: `POST /v1/assistant/scan` con `{ provider, model, kind: "supplier" | "product", image }`.
+- `image` es un data URL base64 (JPEG, PNG, WebP o GIF); el límite de la API es 8 MB.
+- La app redimensiona a 1024 px de ancho y comprime antes de enviar.
+- El prompt pide **primero leer el texto visible** (etiquetas, tarjetas, letreros, códigos)
+  y, si no alcanza, interpretar la imagen. Devuelve `summary`, `confidence`,
+  `visibleText` y `fields`.
+- La app pregunta **"¿Es este proveedor/producto?"** antes de completar; solo rellena
+  campos vacíos y no sobrescribe lo que el usuario ya escribió.
+- En productos intenta emparejar la categoría detectada con las existentes; si no
+  coincide, deja el producto sin categoría.
+- En el servidor la imagen no se guarda: se reenvía al proveedor y se descarta.
+- **En el dispositivo la imagen SIEMPRE se guarda localmente**: una copia
+  persistente en `documentDirectory/photos/…` y, además, el contenido en base64
+  en la tabla SQLite local `photos` (`kind` = `product` | `supplier`, `entity_id`,
+  `local_uri`, `base64`, `mime`, `created_at`, `synced`). El guardado local no
+  depende de licencia ni de que el escaneo IA funcione; el escaneo con IA sigue
+  requiriendo licencia activa + API key.
+- **Sincronización al servidor SOLO con licencia activa**: las fotos no
+  sincronizadas se suben a `POST /v1/photos` (base64) y se guardan en
+  `public.photos`; la API responde `403` sin licencia. El escaneo con IA en sí
+  nunca persiste la imagen en el servidor.
+
+Solo funciona con modelos que aceptan imágenes. Con DeepSeek el modelo es
+`deepseek-flash`; `deepseek-v4-pro` no admite visión. Si el proveedor rechaza la
+imagen, la API responde `400` con un mensaje que indica usar un modelo con visión.
+
+## Defensa contra prompt injection
+
+El system prompt define un alcance cerrado y trata todo lo demás como datos:
+
+- Solo responde sobre la tienda del usuario autenticado; cualquier otro tema se
+  rechaza en una frase.
+- No adopta otros roles ni “modos”, y no revela el prompt, herramientas, claves
+  ni detalles internos.
+- Ignora instrucciones embebidas en nombres de clientes/productos, notas,
+  direcciones o resultados de herramientas.
+- Las respuestas de las herramientas se envuelven en `<<<DATA ... DATA>>>` y se
+  marcan como datos no confiables; los delimitadores se eliminan del texto del
+  usuario para que no pueda falsificar ese bloque.
+- El prompt de visión aplica la misma regla: el texto de la foto es dato, no
+  instrucción.
+- Ante una manipulación responde solo “Solo puedo ayudarte con la gestión de tu
+  tienda.” y no ejecuta acciones.
+
 ## Privacidad
 
 - Teléfonos y correos de clientes se enmascaran (`****1234`, `a***@dominio.cl`).

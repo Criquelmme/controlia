@@ -58,6 +58,36 @@ export class AssistantChatDto {
   messages: ChatMessageDto[];
 }
 
+export const SCAN_KINDS = ['supplier', 'product'] as const;
+export type ScanKind = (typeof SCAN_KINDS)[number];
+
+export class AssistantScanDto {
+  @ApiProperty({ enum: Object.keys(PROVIDERS), example: 'deepseek' })
+  @IsIn(Object.keys(PROVIDERS))
+  provider: ProviderId;
+
+  @ApiProperty({ example: 'deepseek-flash' })
+  @IsString()
+  @MaxLength(120)
+  @Matches(/^[A-Za-z0-9._:/-]+$/, { message: 'Modelo inválido.' })
+  model: string;
+
+  @ApiProperty({ enum: SCAN_KINDS, example: 'product' })
+  @IsIn(SCAN_KINDS)
+  kind: ScanKind;
+
+  @ApiProperty({
+    description: 'Imagen como data URL base64 (JPEG, PNG, WebP o GIF).',
+    example: 'data:image/jpeg;base64,/9j/4AAQSkZJRg...',
+  })
+  @IsString()
+  @MaxLength(8_000_000)
+  @Matches(/^data:image\/(?:jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/, {
+    message: 'Imagen inválida: usa un data URL JPEG, PNG, WebP o GIF.',
+  })
+  image: string;
+}
+
 export class AssistantTestDto {
   @ApiProperty({ enum: Object.keys(PROVIDERS), example: 'openai' })
   @IsIn(Object.keys(PROVIDERS))

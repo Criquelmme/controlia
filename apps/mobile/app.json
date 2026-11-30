@@ -36,7 +36,16 @@
           "locationWhenInUsePermission": "Controlia usa tu ubicación para guardar la posición de proveedores y tiendas."
         }
       ],
-      "expo-secure-store"
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Controlia usa tus fotos para completar productos y proveedores con IA.",
+          "cameraPermission": "Controlia usa la cámara para escanear productos y proveedores con IA.",
+          "microphonePermission": false
+        }
+      ],
+      "expo-secure-store",
+      "expo-sqlite"
     ],
     "experiments": {
       "typedRoutes": false,
