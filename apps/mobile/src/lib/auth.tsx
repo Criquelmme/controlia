@@ -11,6 +11,7 @@ import {
 import { AppState } from 'react-native';
 import { clearAssistantConfig } from './assistant';
 import { setActiveOwner } from './api';
+import { applyPendingOnboarding } from './onboarding';
 import { persister, queryClient } from './query';
 import { supabase, supabaseConfigured } from './supabase';
 
@@ -36,6 +37,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     typeof assignedOwner === 'string' ? assignedOwner : (session?.user.id ?? null),
   );
 
+  // Fija la sesión y materializa el onboarding (primera tienda) antes de que
+  // las pantallas consulten la tienda local. Así se evita que el seed la pise.
+  function commitSession(next: Session | null) {
+    if (next) void applyPendingOnboarding(next).catch(() => undefined);
+    setSession(next);
+  }
+
   useEffect(() => {
     if (!supabase) {
       setLoading(false);
@@ -44,12 +52,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let mounted = true;
     void supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return;
-      setSession(data.session);
+      commitSession(data.session);
       setLoading(false);
     });
     const { data: subscription } = supabase.auth.onAuthStateChange(
       (_event, nextSession) => {
-        setSession(nextSession);
+        commitSession(nextSession);
       },
     );
     return () => {
@@ -66,11 +74,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
       void client.auth.getSession().then(({ data }) => {
-        setSession(data.session);
+        commitSession(data.session);
       });
     });
     return () => subscription.remove();
   }, []);
+
 
   const signIn = useCallback(async (email: string, password: string) => {
     if (!supabase) throw new Error('Configura Supabase antes de iniciar sesión.');

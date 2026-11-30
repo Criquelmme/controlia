@@ -17,8 +17,9 @@ function Gate() {
   useEffect(() => {
     if (loading) return;
     const inLogin = segments[0] === 'login';
-    if (!session && !inLogin) router.replace('/login');
-    if (session && inLogin) router.replace('/');
+    const inOnboarding = segments[0] === 'onboarding';
+    if (!session && !inLogin && !inOnboarding) router.replace('/login');
+    if (session && (inLogin || inOnboarding)) router.replace('/');
   }, [session, loading, segments, router]);
 
   if (loading) {
@@ -33,6 +34,7 @@ function Gate() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="login" />
+      <Stack.Screen name="onboarding" />
       <Stack.Screen
         name="supplier/edit"
         options={{ presentation: 'modal', animation: 'slide_from_bottom' }}

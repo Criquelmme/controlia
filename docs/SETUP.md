@@ -111,7 +111,10 @@ para Node en la red privada la primera vez.
 Estos pasos no se pueden hacer por MCP/SQL y quedan a cargo del propietario:
 
 1. Copiar la **secret key** a `apps/api/.env` y reiniciar la API.
-2. Authentication → desactivar **registro público** (`enable signup`).
+2. Authentication → **mantener habilitado el registro público** para que los
+   usuarios puedan crear su cuenta desde la app (onboarding). El proyecto remoto
+   ya tiene `disable_signup = false`; la confirmación por correo está activa, así
+   que el usuario debe confirmar su email antes de iniciar sesión.
 3. Authentication → activar **Leaked password protection** (advertencia del
    advisor de seguridad).
 4. Revisar los usuarios existentes en Authentication:

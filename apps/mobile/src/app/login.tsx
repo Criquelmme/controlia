@@ -1,8 +1,10 @@
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,6 +16,7 @@ import { useAuth } from '@/lib/auth';
 import { colors, radius, spacing } from '@/theme';
 
 export default function LoginScreen() {
+  const router = useRouter();
   const { signIn, configured } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -92,6 +95,13 @@ export default function LoginScreen() {
               </Text>
             </Card>
           ) : null}
+
+          <View style={styles.registerRow}>
+            <Text style={styles.registerText}>¿No tienes cuenta?</Text>
+            <Pressable onPress={() => router.push('/onboarding')} hitSlop={8}>
+              <Text style={styles.registerLink}>Crear cuenta</Text>
+            </Pressable>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -139,4 +149,13 @@ const styles = StyleSheet.create({
   },
   warningTitle: { fontWeight: '700', color: '#93370D', marginBottom: 4 },
   warningText: { color: '#93370D', fontSize: 13, lineHeight: 19 },
+  registerRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: spacing.sm,
+  },
+  registerText: { color: colors.textMuted, fontSize: 14 },
+  registerLink: { color: colors.primary, fontWeight: '700', fontSize: 14 },
 });

@@ -94,6 +94,7 @@ npm run dev:mobile
 
 Incluye:
 
+- Registro y onboarding deslizable: cuenta, contacto, tienda, cómo nos conoció y funciones premium bloqueadas (agentes de venta, IA y detección con foto).
 - Login con Supabase y sesión en SecureStore (con chunking).
 - Resumen, pedidos, productos, precios, proveedores, tiendas, categorías y clientes.
 - Productos genéricos con atributos, SKU, código de barras, unidad y stock mínimo.
@@ -120,7 +121,7 @@ Ver [`docs/ASSISTANT.md`](docs/ASSISTANT.md).
 2. Aplica `supabase/migrations/20261129000100_generic_catalog.sql`.
 3. Aplica `supabase/migrations/20261130000100_entitlements.sql` (licencias).
 4. Aplica `supabase/migrations/20261130000200_photos.sql` (fotos sincronizadas).
-5. Desactiva registros públicos y crea el usuario propietario en Authentication.
+5. Habilita el registro de usuarios en Authentication (la confirmación por correo es opcional) y crea el usuario propietario.
 6. La API usa la secret key solo en el servidor; la app usa la publishable key.
 
 Estado del proyecto remoto, variables y pasos para levantar todo en
