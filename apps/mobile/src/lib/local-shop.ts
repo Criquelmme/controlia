@@ -262,6 +262,11 @@ export function markPhotoSynced(id: string): void {
   db.runSync('UPDATE photos SET synced = 1 WHERE id = ?', [id]);
 }
 
+/** Asocia una foto con la entidad (producto/proveedor) una vez que tiene id. */
+export function updatePhotoEntity(id: string, entityId: string): void {
+  db.runSync('UPDATE photos SET entity_id = ? WHERE id = ?', [entityId, id]);
+}
+
 /** Comandos locales pendientes de subir al servidor, en orden. */
 export function pendingCommands(owner: string): Command[] {
   const rows = db.getAllSync<{ id: string; kind: string; payload: string }>(

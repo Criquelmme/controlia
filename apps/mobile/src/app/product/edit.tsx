@@ -28,7 +28,7 @@ import {
 import { loadAssistantConfig } from '@/lib/assistant';
 import { useAuth } from '@/lib/auth';
 import { formatDateTime, money } from '@/lib/format';
-import { listPhotos } from '@/lib/local-shop';
+import { listPhotos, updatePhotoEntity } from '@/lib/local-shop';
 import { capturePhoto, type CapturedPhoto, type PhotoSource } from '@/lib/scan';
 import { hasEntitlement, syncPhotos } from '@/lib/sync';
 import { colors, spacing } from '@/theme';
@@ -90,6 +90,8 @@ export default function ProductEditScreen() {
   const token = session?.access_token ?? '';
   const [form, setForm] = useState<Form>(emptyForm);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [pendingPhotoId, setPendingPhotoId] = useState<string | null>(null);
+  const [stockDelta, setStockDelta] = useState('');
 
   const shopQuery = useQuery({
     queryKey: ['shop', session?.user.id],
@@ -243,6 +245,7 @@ export default function ProductEditScreen() {
       photo.localUri ??
         `data:${photo.mimeType};base64,${photo.base64}`,
     );
+    setPendingPhotoId(photo.id);
 
     // Sincronizar la foto al servidor SOLO con licencia activa (no bloquea).
     void syncPhotos(token, activeOwnerId() ?? session?.user.id ?? '');
@@ -364,8 +367,41 @@ export default function ProductEditScreen() {
   const gain = preview !== null && cost > 0 && preview > cost ? preview - cost : null;
   const gainPercent = gain !== null && preview ? (gain / preview) * 100 : null;
 
-  const save = useMutation({
+  const adjustStock = useMutation({
     mutationFn: () => {
+      if (!existing) throw new Error('Guarda el producto antes de ajustar stock.');
+      const delta = Number(stockDelta);
+      if (!Number.isInteger(delta) || delta === 0) {
+        throw new Error('Ingresa una cantidad entera distinta de cero (puede ser negativa).');
+      }
+      return sendCommand(token, {
+        id: Crypto.randomUUID(),
+        kind: 'stock.adjust',
+        payload: {
+          variantId: existing.id,
+          delta,
+          reason: 'Ajuste manual',
+        },
+      });
+    },
+    onSuccess: (data: ShopResponse) => {
+      queryClient.setQueryData(['shop', session?.user.id], data);
+      setStockDelta('');
+      const updated = data.shop.variants.find((variant) => variant.id === existing?.id);
+      Alert.alert(
+        'Stock actualizado',
+        `Ahora hay ${updated?.stock ?? 0} unidades en tienda.`,
+      );
+    },
+    onError: (error) =>
+      Alert.alert(
+        'No pudimos ajustar el stock',
+        error instanceof Error ? error.message : 'Intenta nuevamente.',
+      ),
+  });
+
+  const save = useMutation({
+    mutationFn: async () => {
       if (!form.name.trim()) throw new Error('Ingresa el nombre del producto.');
       if (form.priceInput === 'formula') {
         if (!cost || cost <= 0) throw new Error('Ingresa el precio de compra.');
@@ -373,7 +409,8 @@ export default function ProductEditScreen() {
       } else if (!form.salePriceInput.trim() || !Number.isFinite(directPrice) || directPrice <= 0) {
         throw new Error('Ingresa el precio de venta.');
       }
-      return sendCommand(token, {
+      const beforeIds = new Set((shop?.variants ?? []).map((variant) => variant.id));
+      const result = await sendCommand(token, {
         id: Crypto.randomUUID(),
         kind: 'variant.save',
         payload: {
@@ -381,7 +418,7 @@ export default function ProductEditScreen() {
           name: form.name,
           categoryId: form.categoryId,
           supplierId: form.supplierId,
-          sku: form.sku,
+          sku: form.sku.trim() || undefined,
           barcode: form.barcode,
           unit: form.unit,
           ...(form.priceInput === 'direct'
@@ -418,9 +455,18 @@ export default function ProductEditScreen() {
             .map((attr) => ({ name: attr.name.trim(), value: attr.value.trim() })),
         },
       });
+      const created = existing
+        ? undefined
+        : result.shop.variants.find((variant) => !beforeIds.has(variant.id));
+      return { result, createdId: created?.id ?? null };
     },
-    onSuccess: (data: ShopResponse) => {
-      queryClient.setQueryData(['shop', session?.user.id], data);
+    onSuccess: ({ result, createdId }) => {
+      // Vincula la foto tomada antes de guardar con el producto recién creado.
+      if (createdId && pendingPhotoId) {
+        updatePhotoEntity(pendingPhotoId, createdId);
+        setPendingPhotoId(null);
+      }
+      queryClient.setQueryData(['shop', session?.user.id], result);
       router.back();
     },
     onError: (error) =>
@@ -715,9 +761,28 @@ export default function ProductEditScreen() {
                 keyboardType="number-pad"
               />
             ) : (
-              <Text style={styles.hint}>
-                El stock se ajusta desde la ficha del producto para dejar historial.
-              </Text>
+              <>
+                <View style={styles.stockRow}>
+                  <Text style={styles.fieldLabel}>Stock actual</Text>
+                  <Text style={styles.stockValue}>{existing.stock}</Text>
+                </View>
+                <Field
+                  label="Agregar / quitar unidades"
+                  value={stockDelta}
+                  onChangeText={setStockDelta}
+                  keyboardType="numbers-and-punctuation"
+                  placeholder="Ej. 5 o -2"
+                />
+                <Button
+                  label={adjustStock.isPending ? 'Ajustando…' : 'Ajustar stock'}
+                  loading={adjustStock.isPending}
+                  variant="secondary"
+                  onPress={() => adjustStock.mutate()}
+                />
+                <Text style={styles.hint}>
+                  Cada ajuste queda en el historial de movimientos.
+                </Text>
+              </>
             )}
             <Text style={styles.fieldLabel}>Unidad</Text>
             <View style={styles.chips}>
@@ -761,6 +826,13 @@ const styles = StyleSheet.create({
     letterSpacing: -0.6,
   },
   section: { gap: 2 },
+  stockRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.xs,
+  },
+  stockValue: { fontSize: 20, fontWeight: '800', color: colors.text },
   scanActions: { gap: spacing.sm, marginTop: spacing.sm },
   photo: {
     width: '100%',
