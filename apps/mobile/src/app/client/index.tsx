@@ -118,18 +118,21 @@ export default function ClientsScreen() {
           />
         )}
 
-        <Pressable style={styles.addRow} onPress={() => router.push('/client/edit')}>
-          <Plus size={16} color={colors.primary} />
-          <Text style={styles.addText}>Crear cliente</Text>
-        </Pressable>
       </ScrollView>
+      <Pressable
+        style={styles.fab}
+        onPress={() => router.push('/client/edit')}
+        accessibilityRole="button"
+        accessibilityLabel="Crear cliente">
+        <Plus size={26} color={colors.white} />
+      </Pressable>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
-  content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
+  content: { padding: spacing.lg, gap: spacing.md, paddingBottom: 110 },
   back: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingVertical: 4 },
   backText: { color: colors.primary, fontWeight: '600', fontSize: 14 },
   search: {
@@ -157,12 +160,20 @@ const styles = StyleSheet.create({
   meta: { fontSize: 13, color: colors.textMuted, marginTop: 2 },
   orders: { fontSize: 12, color: colors.textMuted },
   pending: { fontSize: 14, fontWeight: '700', color: colors.text, marginTop: 2 },
-  addRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
+  fab: {
+    position: 'absolute',
+    right: spacing.lg,
+    bottom: spacing.lg,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    backgroundColor: colors.primary,
     alignItems: 'center',
-    gap: 6,
-    paddingVertical: spacing.md,
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
   },
-  addText: { color: colors.primary, fontWeight: '700' },
 });

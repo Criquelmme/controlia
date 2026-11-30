@@ -179,7 +179,16 @@ export default function NewOrderScreen() {
           </View>
 
           <Card style={styles.section}>
-            <Text style={styles.sectionTitle}>Cliente</Text>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Cliente</Text>
+              <Pressable
+                style={styles.newClient}
+                onPress={() => router.push('/client/edit')}
+                accessibilityRole="button">
+                <Plus size={15} color={colors.primary} />
+                <Text style={styles.newClientText}>Nuevo cliente</Text>
+              </Pressable>
+            </View>
             <View style={styles.chips}>
               {clients.map((client) => (
                 <Chip
@@ -302,6 +311,14 @@ const styles = StyleSheet.create({
   },
   section: { gap: spacing.sm },
   sectionTitle: { fontSize: 17, fontWeight: '700', color: colors.text },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.xs,
+  },
+  newClient: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 2 },
+  newClientText: { color: colors.primary, fontWeight: '700', fontSize: 13 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   productRow: {
     flexDirection: 'row',
