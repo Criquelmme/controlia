@@ -12,7 +12,7 @@ teléfono: ver [`LOCAL_FIRST.md`](LOCAL_FIRST.md).
 | `project_ref` | `fdfgglmknbmcbjuxuwoq` |
 | URL | `https://fdfgglmknbmcbjuxuwoq.supabase.co` |
 | Región / plan | Según el dashboard |
-| Migraciones aplicadas | 3 (ver abajo) |
+| Migraciones aplicadas | 7 (ver abajo) |
 
 El 29/11/2026 se verificó y completó el esquema remoto:
 
@@ -41,8 +41,12 @@ sin historial. Para que coincida con el repositorio se registró el baseline:
 | `20261023000100` | `initial_shop` | Baseline (el esquema ya existía) |
 | `20261129000100` | `generic_catalog` | Aplicada vía MCP el 29/11/2026 |
 | `20261130000100` | `entitlements` | Aplicada vía MCP el 29/11/2026 |
+| `20261130000200` | `phone_verifications` | Aplicada vía MCP el 02/12/2026 |
+| `20261130000300` | `verification_attempts` | Aplicada vía MCP el 02/12/2026 |
+| `20261130000400` | `verification_channels` | Aplicada vía MCP el 02/12/2026 |
+| `20261202000100` | `photos` | Aplicada vía MCP el 02/12/2026 |
 
-Con esto, un futuro `supabase db push` no reintenta ninguna de las dos.
+Con esto, un futuro `supabase db push` no reintenta ninguna de las siete.
 
 ## Requisitos
 
@@ -62,6 +66,12 @@ SUPABASE_SECRET_KEY=...      # service/secret key (solo en la API)
 PORT=3001
 SWAGGER_ENABLED=true
 LICENSE_CODES=CONTROLIA-TEST-2026
+# Verificación de cuenta (código por correo o WhatsApp): ver VERIFICATION.md
+VERIFICATION_SECRET=...
+KAPSO_API_KEY=...
+KAPSO_PHONE_NUMBER_ID=...
+RESEND_API_KEY=...
+RESEND_FROM=Controlia <onboarding@resend.dev>
 ```
 
 `apps/mobile/.env` (no se versiona):
@@ -113,8 +123,11 @@ Estos pasos no se pueden hacer por MCP/SQL y quedan a cargo del propietario:
 1. Copiar la **secret key** a `apps/api/.env` y reiniciar la API.
 2. Authentication → **mantener habilitado el registro público** para que los
    usuarios puedan crear su cuenta desde la app (onboarding). El proyecto remoto
-   ya tiene `disable_signup = false`; la confirmación por correo está activa, así
-   que el usuario debe confirmar su email antes de iniciar sesión.
+   ya tiene `disable_signup = false`. En **Authentication → Emails**, desactiva
+   **"Confirm email"** (equivale a `enable_confirmations = false`): la
+   verificación la maneja la propia app con un código enviado por correo
+   (Resend) o WhatsApp (Kapso), elegido por el usuario tras el alta. Ver
+   [`VERIFICATION.md`](VERIFICATION.md).
 3. Authentication → activar **Leaked password protection** (advertencia del
    advisor de seguridad).
 4. Revisar los usuarios existentes en Authentication:

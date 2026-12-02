@@ -1,20 +1,38 @@
+/**
+ * Design tokens de Controlia.
+ *
+ * Dirección visual: "verde esmeralda + neutros oscuros" (fintech/retail premium).
+ * Superficies oscuras con tinte azulado, tipografía clara y acentos esmeralda.
+ *
+ * Nota: todos los componentes (`components/ui.tsx`) leen estos tokens, por lo que
+ * cualquier ajuste aquí se propaga a toda la app de forma consistente.
+ */
 export const colors = {
-  background: '#F4F6F8',
-  surface: '#FFFFFF',
-  surfaceMuted: '#F9FAFB',
-  text: '#101828',
-  textMuted: '#667085',
-  border: '#E4E7EC',
-  primary: '#1D6FE8',
-  primaryDark: '#1557B8',
-  primarySoft: '#E8F1FE',
-  green: '#12B76A',
-  greenSoft: '#E7F8EF',
-  amber: '#F79009',
-  amberSoft: '#FEF4E6',
-  red: '#F04438',
-  redSoft: '#FEECEB',
+  background: '#0A0F1A',
+  surface: '#111827',
+  surfaceMuted: '#1B2434',
+  text: '#F3F6F9',
+  textMuted: '#93A1B5',
+  border: '#22304A',
+  primary: '#10B981',
+  primaryDark: '#059669',
+  primarySoft: '#0E2E26',
+  green: '#34D399',
+  greenSoft: '#0C2B22',
+  amber: '#FBBF24',
+  amberSoft: '#2B2110',
+  red: '#F87171',
+  redSoft: '#2B1516',
   white: '#FFFFFF',
+};
+
+export const gradient = {
+  /** Botón primario / acciones principales. */
+  primary: ['#34D399', '#059669'] as const,
+  /** Tarjeta hero del dashboard. */
+  hero: ['#123027', '#0A0F1A'] as const,
+  /** Marca (logo / splash / pantalla de carga). */
+  brand: ['#6EE7B7', '#059669'] as const,
 };
 
 export const spacing = {
@@ -30,13 +48,14 @@ export const radius = {
   sm: 8,
   md: 12,
   lg: 18,
+  xl: 24,
   pill: 999,
 };
 
 export const shadow = {
-  shadowColor: '#101828',
-  shadowOpacity: 0.06,
-  shadowRadius: 12,
-  shadowOffset: { width: 0, height: 4 },
-  elevation: 2,
+  shadowColor: '#000000',
+  shadowOpacity: 0.35,
+  shadowRadius: 16,
+  shadowOffset: { width: 0, height: 6 },
+  elevation: 3,
 };

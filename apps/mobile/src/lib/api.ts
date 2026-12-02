@@ -284,6 +284,80 @@ export function redeemLicense(token: string, code: string): Promise<Entitlement>
   );
 }
 
+export type VerificationChannel = 'email' | 'whatsapp';
+
+export function startVerification(
+  token: string,
+  channel: VerificationChannel,
+  captchaToken?: string,
+): Promise<{
+  sent: boolean;
+  channel: string;
+  destination: string;
+  expiresInSeconds: number;
+}> {
+  return request(
+    '/verification/start',
+    token,
+    { method: 'POST', body: JSON.stringify({ channel, captchaToken }) },
+    25_000,
+  );
+}
+
+export function checkVerification(
+  token: string,
+  channel: VerificationChannel,
+  code: string,
+): Promise<{ verified: boolean; channel: string; destination: string }> {
+  return request(
+    '/verification/check',
+    token,
+    { method: 'POST', body: JSON.stringify({ channel, code }) },
+    20_000,
+  );
+}
+
+export function getVerificationPhone(
+  token: string,
+): Promise<{ phone: string | null }> {
+  return request('/verification/phone', token, {}, 12_000);
+}
+
+/**
+ * Comprueba si el correo ya tiene cuenta. Se usa en el paso 1 del registro,
+ * antes de tener sesión, así que no envía token.
+ */
+export async function checkEmailRegistered(email: string): Promise<boolean> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12_000);
+  try {
+    const response = await fetch(`${API_URL}/users/email-check`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+      signal: controller.signal,
+    });
+    const text = await response.text();
+    const body = text ? (JSON.parse(text) as unknown) : null;
+    if (!response.ok) {
+      const message =
+        body && typeof body === 'object' && 'error' in body
+          ? String((body as { error: unknown }).error)
+          : `Error ${response.status}`;
+      throw new ApiError(message, response.status);
+    }
+    return Boolean((body as { exists?: boolean } | null)?.exists);
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new ApiError('La API tardó demasiado en responder.', 0);
+    }
+    throw new ApiError('No se pudo conectar con la API. Revisa tu conexión.', 0);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export function createUser(
   token: string,
   email: string,

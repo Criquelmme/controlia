@@ -19,7 +19,10 @@ type AuthState = {
   session: Session | null;
   loading: boolean;
   configured: boolean;
-  signIn: (email: string, password: string) => Promise<void>;
+  needsVerification: boolean;
+  verificationChannel: 'email' | 'whatsapp' | null;
+  markVerified: () => Promise<void>;
+  signIn: (email: string, password: string, captchaToken?: string) => Promise<void>;
   signOut: () => Promise<void>;
 };
 
@@ -81,14 +84,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    if (!supabase) throw new Error('Configura Supabase antes de iniciar sesión.');
-    const { error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
+  const needsVerification =
+    session?.user.user_metadata?.needsVerification === true;
+
+  const rawChannel = session?.user.user_metadata?.verificationChannel;
+  const verificationChannel: 'email' | 'whatsapp' | null =
+    rawChannel === 'email' || rawChannel === 'whatsapp' ? rawChannel : null;
+
+  const markVerified = useCallback(async () => {
+    if (!supabase) return;
+    const { error } = await supabase.auth.updateUser({
+      data: {
+        needsVerification: false,
+      },
     });
-    if (error) throw new Error('Correo o contraseña incorrectos.');
+    if (error) throw new Error('No pudimos guardar la verificación.');
   }, []);
+
+  const signIn = useCallback(
+    async (email: string, password: string, captchaToken?: string) => {
+      if (!supabase) throw new Error('Configura Supabase antes de iniciar sesión.');
+      const { error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+        options: captchaToken ? { captchaToken } : undefined,
+      });
+      if (error) {
+        if (/captcha/i.test(error.message)) {
+          throw new Error(
+            'No pudimos validar la verificación de seguridad. Intenta de nuevo.',
+          );
+        }
+        throw new Error('Correo o contraseña incorrectos.');
+      }
+    },
+    [],
+  );
 
   const signOut = useCallback(async () => {
     if (supabase) await supabase.auth.signOut();
@@ -102,10 +133,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       loading,
       configured: supabaseConfigured,
+      needsVerification,
+      verificationChannel,
+      markVerified,
       signIn,
       signOut,
     }),
-    [session, loading, signIn, signOut],
+    [
+      session,
+      loading,
+      needsVerification,
+      verificationChannel,
+      markVerified,
+      signIn,
+      signOut,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

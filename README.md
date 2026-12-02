@@ -74,6 +74,10 @@ npm run dev:api
 | `POST` | `/v1/entitlement/redeem` | Canjear código de licencia |
 | `POST` | `/v1/photos` | Sincronizar foto (base64). Requiere licencia activa |
 | `GET` | `/v1/photos` | Listar fotos sincronizadas. Requiere licencia activa |
+| `POST` | `/v1/verification/start` | Enviar código de verificación por `email` o `whatsapp` |
+| `POST` | `/v1/verification/check` | Validar el código de verificación |
+| `GET` | `/v1/verification/status` | Estado de verificación del teléfono (WhatsApp) |
+| `GET` | `/v1/verification/phone` | Teléfono registrado del usuario |
 
 La autenticación de la app es **Bearer** con el access token de Supabase. La API no usa cookies ni `Origin`.
 
@@ -120,9 +124,12 @@ Ver [`docs/ASSISTANT.md`](docs/ASSISTANT.md).
 1. Aplica `supabase/migrations/20261023000100_initial_shop.sql`.
 2. Aplica `supabase/migrations/20261129000100_generic_catalog.sql`.
 3. Aplica `supabase/migrations/20261130000100_entitlements.sql` (licencias).
-4. Aplica `supabase/migrations/20261130000200_photos.sql` (fotos sincronizadas).
-5. Habilita el registro de usuarios en Authentication (la confirmación por correo es opcional) y crea el usuario propietario.
-6. La API usa la secret key solo en el servidor; la app usa la publishable key.
+4. Aplica `supabase/migrations/20261130000200_phone_verifications.sql` (códigos de verificación).
+5. Aplica `supabase/migrations/20261130000300_verification_attempts.sql` (límite de intentos).
+6. Aplica `supabase/migrations/20261130000400_verification_channels.sql` (canal email/whatsapp).
+7. Aplica `supabase/migrations/20261202000100_photos.sql` (fotos sincronizadas).
+8. Habilita el registro de usuarios en Authentication y desactiva "Confirm email" (la verificación la hace la app por correo o WhatsApp; ver [`docs/VERIFICATION.md`](docs/VERIFICATION.md)).
+9. La API usa la secret key solo en el servidor; la app usa la publishable key.
 
 Estado del proyecto remoto, variables y pasos para levantar todo en
 [`docs/SETUP.md`](docs/SETUP.md). Más detalles en

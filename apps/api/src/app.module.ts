@@ -8,6 +8,7 @@ import { PhotosModule } from './photos/photos.module';
 import { ShopModule } from './shop/shop.module';
 import { SupabaseModule } from './supabase/supabase.module';
 import { UsersModule } from './users/users.module';
+import { VerificationModule } from './verification/verification.module';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { UsersModule } from './users/users.module';
     AssistantModule,
     EntitlementsModule,
     PhotosModule,
+    VerificationModule,
     HealthModule,
   ],
 })

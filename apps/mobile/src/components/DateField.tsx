@@ -71,18 +71,21 @@ export function DateField({
   onChange,
   hint,
   optional = false,
+  disabled = false,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   hint?: string;
   optional?: boolean;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const initial = parseDateKey(value) ?? parseDateKey(todayKey())!;
   const [cursor, setCursor] = useState({ y: initial.y, m: initial.m });
 
   function openPicker() {
+    if (disabled) return;
     const base = parseDateKey(value) ?? parseDateKey(todayKey())!;
     setCursor({ y: base.y, m: base.m });
     setOpen(true);
@@ -114,9 +117,11 @@ export function DateField({
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
       <Pressable
-        style={styles.input}
+        style={[styles.input, disabled && styles.inputDisabled]}
         onPress={openPicker}
+        disabled={disabled}
         accessibilityRole="button"
+        accessibilityState={{ disabled, selected: Boolean(value) }}
         accessibilityLabel={`${label}: ${value ? formatDateKey(value) : 'sin fecha'}`}>
         <Text style={[styles.value, !value && styles.placeholder]}>
           {value ? formatDateKey(value) : 'Elegir fecha'}
@@ -154,6 +159,10 @@ export function DateField({
               ].map(([text, days]) => (
                 <Pressable
                   key={text}
+                  accessibilityRole="button"
+                  accessibilityState={{
+                    selected: value === addDaysKey(today, Number(days)),
+                  }}
                   style={styles.quick}
                   onPress={() => pick(addDaysKey(today, Number(days)))}>
                   <Text style={styles.quickText}>{text}</Text>
@@ -188,7 +197,12 @@ export function DateField({
                 const selected = key === value;
                 const isToday = key === today;
                 return (
-                  <Pressable key={key} style={styles.cell} onPress={() => pick(key)}>
+                  <Pressable
+                    key={key}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    style={styles.cell}
+                    onPress={() => pick(key)}>
                     <View
                       style={[
                         styles.day,
@@ -238,6 +252,7 @@ const styles = StyleSheet.create({
   },
   value: { fontSize: 16, color: colors.text, flex: 1 },
   placeholder: { color: colors.textMuted },
+  inputDisabled: { opacity: 0.5 },
   clear: { alignSelf: 'flex-start', paddingVertical: 2 },
   clearText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
   hint: { fontSize: 12, color: colors.textMuted, lineHeight: 18 },

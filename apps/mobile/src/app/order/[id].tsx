@@ -1,6 +1,5 @@
 import {
   lineAttributes,
-  missing,
   outstanding,
   refunded,
   returned,
@@ -9,9 +8,13 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ChevronLeft, Truck, Wallet } from 'lucide-react-native';
+import { CalendarDays, ChevronLeft, Truck, Wallet } from 'lucide-react-native';
+import { useState } from 'react';
 import {
   Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,7 +22,16 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Badge, Button, Card, EmptyState } from '@/components/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  Field,
+  orderStatusInfo,
+  paymentStatusInfo,
+  Segmented,
+} from '@/components/ui';
 import { getShop, sendCommand, type ShopResponse } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatDate, money } from '@/lib/format';
@@ -31,6 +43,10 @@ export default function OrderDetailScreen() {
   const queryClient = useQueryClient();
   const { session } = useAuth();
   const token = session?.access_token ?? '';
+
+  const [payOpen, setPayOpen] = useState(false);
+  const [payMethod, setPayMethod] = useState<'cash' | 'transfer'>('cash');
+  const [payReference, setPayReference] = useState('');
 
   const query = useQuery({
     queryKey: ['shop', session?.user.id],
@@ -54,6 +70,20 @@ export default function OrderDetailScreen() {
       ),
   });
 
+  const payMutation = useMutation({
+    mutationFn: (command: Command) => sendCommand(token, command),
+    onSuccess: (data: ShopResponse) => {
+      queryClient.setQueryData(['shop', session?.user.id], data);
+      setPayOpen(false);
+      setPayReference('');
+    },
+    onError: (error) =>
+      Alert.alert(
+        'No pudimos registrar el pago',
+        error instanceof Error ? error.message : 'Intenta nuevamente.',
+      ),
+  });
+
   if (!order) {
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -71,6 +101,8 @@ export default function OrderDetailScreen() {
     );
   }
 
+  const status = orderStatusInfo(order);
+  const payment = paymentStatusInfo(order);
   const pending = order.status === 'pending';
   const canPay = !order.paidAt && order.status !== 'cancelled';
   const canRefund =
@@ -80,11 +112,15 @@ export default function OrderDetailScreen() {
       (line) => (line.delivered ?? 0) - returned(order, line.variantId) > 0,
     );
 
-  function pay(method: 'cash' | 'transfer') {
-    action.mutate({
+  function submitPayment() {
+    payMutation.mutate({
       id: Crypto.randomUUID(),
       kind: 'payment.record',
-      payload: { orderId: order!.id, method, reference: '' },
+      payload: {
+        orderId: order!.id,
+        method: payMethod,
+        reference: payReference.trim(),
+      },
     });
   }
 
@@ -108,32 +144,8 @@ export default function OrderDetailScreen() {
         </View>
 
         <View style={styles.badges}>
-          <Badge
-            label={
-              order.status === 'cancelled'
-                ? 'Cancelado'
-                : order.status === 'delivered'
-                  ? 'Entregado'
-                  : missing(order)
-                    ? `Faltan ${missing(order)}`
-                    : 'Listo para entregar'
-            }
-            tone={
-              order.status === 'cancelled'
-                ? 'neutral'
-                : order.status === 'delivered'
-                  ? 'green'
-                  : missing(order)
-                    ? 'amber'
-                    : 'blue'
-            }
-          />
-          {order.status !== 'cancelled' ? (
-            <Badge
-              label={order.paidAt ? 'Pagado' : 'Por cobrar'}
-              tone={order.paidAt ? 'green' : 'amber'}
-            />
-          ) : null}
+          <Badge label={status.label} tone={status.tone} />
+          {payment ? <Badge label={payment.label} tone={payment.tone} /> : null}
         </View>
 
         <Card style={styles.section}>
@@ -196,81 +208,95 @@ export default function OrderDetailScreen() {
           </Card>
         ) : null}
 
-        {pending ? (
-          <Button
-            label="Registrar entrega"
-            onPress={() =>
-              router.push({
-                pathname: '/order/deliver',
-                params: { id: order.id },
-              })
-            }
-          />
+        {(order.dueHistory ?? []).length ? (
+          <Card style={styles.section}>
+            <Text style={styles.sectionTitle}>Historial de fecha de pago</Text>
+            {order.dueHistory!.map((entry, index) => (
+              <View key={`${entry.at}-${index}`} style={styles.historyRow}>
+                <CalendarDays size={15} color={colors.textMuted} />
+                <Text style={styles.historyText}>
+                  {formatDate(entry.from)} → {formatDate(entry.to)} ·{' '}
+                  {formatDate(entry.at)}
+                </Text>
+              </View>
+            ))}
+          </Card>
         ) : null}
 
-        {canPay ? (
-          <>
+        <View style={styles.actions}>
+          {pending ? (
             <Button
-              label="Registrar pago"
-              variant="secondary"
-              onPress={() =>
-                Alert.alert('Método de pago', '¿Cómo recibiste el pago?', [
-                  { text: 'Cancelar', style: 'cancel' },
-                  { text: 'Efectivo', onPress: () => pay('cash') },
-                  { text: 'Transferencia', onPress: () => pay('transfer') },
-                ])
-              }
-            />
-            <Button
-              label="Cambiar fecha de pago"
-              variant="ghost"
+              label="Registrar entrega"
               onPress={() =>
                 router.push({
-                  pathname: '/order/reschedule',
+                  pathname: '/order/deliver',
                   params: { id: order.id },
                 })
               }
             />
-          </>
-        ) : null}
+          ) : null}
 
-        {canRefund ? (
-          <Button
-            label="Registrar devolución"
-            variant="ghost"
-            onPress={() =>
-              router.push({
-                pathname: '/order/refund',
-                params: { id: order.id },
-              })
-            }
-          />
-        ) : null}
+          {canPay ? (
+            <>
+              <Button
+                label="Registrar pago"
+                variant="secondary"
+                onPress={() => setPayOpen(true)}
+              />
+              <Button
+                label="Cambiar fecha de pago"
+                variant="ghost"
+                onPress={() =>
+                  router.push({
+                    pathname: '/order/reschedule',
+                    params: { id: order.id },
+                  })
+                }
+              />
+            </>
+          ) : null}
+
+          {canRefund ? (
+            <Button
+              label="Registrar devolución"
+              variant="ghost"
+              onPress={() =>
+                router.push({
+                  pathname: '/order/refund',
+                  params: { id: order.id },
+                })
+              }
+            />
+          ) : null}
+        </View>
 
         {pending && !order.paidAt ? (
-          <Button
-            label="Cancelar pedido"
-            variant="ghost"
-            onPress={() =>
-              Alert.alert(
-                'Cancelar pedido',
-                'Se liberarán las reservas y se cerrarán los encargos pendientes.',
-                [
-                  { text: 'Volver', style: 'cancel' },
-                  {
-                    text: 'Cancelar pedido',
-                    style: 'destructive',
-                    onPress: () =>
-                      action.mutate({
-                        id: Crypto.randomUUID(),
-                        kind: 'order.cancel',
-                        payload: { orderId: order.id },
-                      }),
-                  },
-                ],
-              )
-            }
-          />
+          <>
+            <View style={styles.divider} />
+            <Button
+              label="Cancelar pedido"
+              variant="danger"
+              onPress={() =>
+                Alert.alert(
+                  'Cancelar pedido',
+                  'Se liberarán las reservas y se cerrarán los encargos pendientes.',
+                  [
+                    { text: 'Volver', style: 'cancel' },
+                    {
+                      text: 'Cancelar pedido',
+                      style: 'destructive',
+                      onPress: () =>
+                        action.mutate({
+                          id: Crypto.randomUUID(),
+                          kind: 'order.cancel',
+                          payload: { orderId: order.id },
+                        }),
+                    },
+                  ],
+                )
+              }
+            />
+          </>
         ) : null}
 
         {(order.deliveries ?? []).length ? (
@@ -303,6 +329,53 @@ export default function OrderDetailScreen() {
           </Card>
         ) : null}
       </ScrollView>
+
+      <Modal
+        visible={payOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPayOpen(false)}>
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Registrar pago</Text>
+            <Text style={styles.modalSubtitle}>
+              {money(order.total)} · {client?.name ?? 'Cliente'}
+            </Text>
+            <Segmented
+              value={payMethod}
+              onChange={setPayMethod}
+              options={[
+                { value: 'cash', label: 'Efectivo' },
+                { value: 'transfer', label: 'Transferencia' },
+              ]}
+            />
+            <Field
+              label="Referencia de pago (opcional)"
+              value={payReference}
+              onChangeText={setPayReference}
+              placeholder="N.º de comprobante o transferencia"
+            />
+            <View style={styles.modalActions}>
+              <View style={styles.modalButton}>
+                <Button
+                  label="Cancelar"
+                  variant="secondary"
+                  onPress={() => setPayOpen(false)}
+                />
+              </View>
+              <View style={styles.modalButton}>
+                <Button
+                  label={payMutation.isPending ? 'Registrando…' : 'Registrar pago'}
+                  loading={payMutation.isPending}
+                  onPress={() => submitPayment()}
+                />
+              </View>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -351,6 +424,28 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 4,
   },
+  actions: { gap: spacing.sm },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.border,
+    marginVertical: spacing.xs,
+  },
   historyRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   historyText: { color: colors.textMuted, fontSize: 13 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    padding: spacing.lg,
+  },
+  modalCard: {
+    backgroundColor: colors.surface,
+    borderRadius: 18,
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  modalTitle: { fontSize: 20, fontWeight: '800', color: colors.text },
+  modalSubtitle: { fontSize: 14, color: colors.textMuted },
+  modalActions: { flexDirection: 'row', gap: spacing.sm },
+  modalButton: { flex: 1 },
 });

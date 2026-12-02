@@ -1,4 +1,4 @@
-import { missing, today, type Order } from '@controlia/domain';
+import { missing, type Order } from '@controlia/domain';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { ChevronRight, Plus } from 'lucide-react-native';
@@ -18,6 +18,8 @@ import {
   Card,
   Chip,
   EmptyState,
+  orderStatusInfo,
+  paymentStatusInfo,
   SectionTitle,
 } from '@/components/ui';
 import { getShop } from '@/lib/api';
@@ -147,8 +149,10 @@ function OrderCard({
   clientName: string;
   onPress: () => void;
 }) {
+  const status = orderStatusInfo(order);
+  const payment = paymentStatusInfo(order);
   return (
-    <Pressable onPress={onPress}>
+    <Pressable onPress={onPress} accessibilityRole="button">
       <Card style={styles.card}>
         <View style={styles.row}>
           <View style={{ flex: 1 }}>
@@ -161,32 +165,8 @@ function OrderCard({
           <ChevronRight size={16} color={colors.textMuted} />
         </View>
         <View style={styles.badges}>
-          <Badge
-            label={
-              order.status === 'cancelled'
-                ? 'Cancelado'
-                : order.status === 'delivered'
-                  ? 'Entregado'
-                  : missing(order)
-                    ? `Faltan ${missing(order)}`
-                    : 'Listo para entregar'
-            }
-            tone={
-              order.status === 'cancelled'
-                ? 'neutral'
-                : order.status === 'delivered'
-                  ? 'green'
-                  : missing(order)
-                    ? 'amber'
-                    : 'blue'
-            }
-          />
-          {order.status !== 'cancelled' ? (
-            <Badge
-              label={order.paidAt ? 'Pagado' : order.dueDate < today() ? 'Vencido' : 'Por cobrar'}
-              tone={order.paidAt ? 'green' : 'amber'}
-            />
-          ) : null}
+          <Badge label={status.label} tone={status.tone} />
+          {payment ? <Badge label={payment.label} tone={payment.tone} /> : null}
         </View>
       </Card>
     </Pressable>

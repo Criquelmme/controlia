@@ -18,6 +18,7 @@ import { Button, Card } from '@/components/ui';
 import { DateField } from '@/components/DateField';
 import { getShop, sendCommand, type ShopResponse } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { formatDate } from '@/lib/format';
 import { colors, spacing } from '@/theme';
 
 export default function RescheduleOrderScreen() {
@@ -66,8 +67,10 @@ export default function RescheduleOrderScreen() {
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior="padding">
-        <ScrollView contentContainerStyle={styles.content}>
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled">
           <View style={styles.header}>
             <Pressable style={styles.back} onPress={() => router.back()}>
               <ChevronLeft size={18} color={colors.primary} />
@@ -78,6 +81,13 @@ export default function RescheduleOrderScreen() {
               La fecha anterior queda en el historial. Esto no registra un pago.
             </Text>
           </View>
+
+          <Card style={styles.section}>
+            <Text style={styles.currentLabel}>Fecha de compromiso actual</Text>
+            <Text style={styles.currentValue}>
+              {order ? formatDate(order.dueDate) : 'Cargando…'}
+            </Text>
+          </Card>
 
           <Card style={styles.section}>
             <DateField
@@ -107,4 +117,6 @@ const styles = StyleSheet.create({
   heading: { fontSize: 28, fontWeight: '800', color: colors.text, letterSpacing: -0.6 },
   subtitle: { color: colors.textMuted, fontSize: 13, lineHeight: 19 },
   section: { gap: 2 },
+  currentLabel: { fontSize: 12, fontWeight: '600', color: colors.textMuted },
+  currentValue: { fontSize: 20, fontWeight: '700', color: colors.text, marginTop: 4 },
 });

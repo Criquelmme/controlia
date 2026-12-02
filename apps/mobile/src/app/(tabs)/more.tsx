@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { ChevronRight, Package, Sparkles, Store, Tags, UserPlus, Users } from 'lucide-react-native';
+import { ChevronRight, KeyRound, Package, Sparkles, Store, Tags, UserPlus, Users } from 'lucide-react-native';
 import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -77,6 +77,12 @@ export default function MoreScreen() {
           <Pressable style={styles.menuRow} onPress={() => router.push('/assistant')}>
             <Sparkles size={18} color={colors.primary} />
             <Text style={styles.menuLabel}>Asistente con IA</Text>
+            <ChevronRight size={16} color={colors.textMuted} />
+          </Pressable>
+          <View style={styles.divider} />
+          <Pressable style={styles.menuRow} onPress={() => router.push('/password')}>
+            <KeyRound size={18} color={colors.primary} />
+            <Text style={styles.menuLabel}>Cambiar contraseña</Text>
             <ChevronRight size={16} color={colors.textMuted} />
           </Pressable>
           <View style={styles.divider} />

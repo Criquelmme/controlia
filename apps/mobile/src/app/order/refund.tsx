@@ -87,11 +87,33 @@ export default function RefundOrderScreen() {
       ),
   });
 
+  function confirmRefund() {
+    const hasQuantity = refundable.some(
+      (item) => Number(quantities[item.line.variantId] || 0) > 0,
+    );
+    if (!hasQuantity) {
+      Alert.alert('Sin cantidad', 'Indica al menos una unidad a devolver.');
+      return;
+    }
+    if (!reason.trim()) {
+      Alert.alert('Falta el motivo', 'Ingresa el motivo de la devolución.');
+      return;
+    }
+    Alert.alert(
+      'Confirmar reembolso',
+      `Se reembolsarán ${money(total)}. ¿Confirmas registrar la devolución?`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Confirmar', style: 'destructive', onPress: () => save.mutate() },
+      ],
+    );
+  }
+
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior="padding">
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled">
@@ -133,19 +155,24 @@ export default function RefundOrderScreen() {
                             }))
                           }
                           trackColor={{ true: colors.primary }}
+                          accessibilityRole="switch"
+                          accessibilityLabel={`Vuelve al inventario: ${line.name}`}
                         />
                       </View>
                     </View>
                     <View style={styles.quantityBox}>
-                      <Text style={styles.smallLabel}>Cantidad</Text>
+                      <Text style={styles.smallLabel}>Cantidad (máx. {available})</Text>
                       <TextInput
                         value={quantities[line.variantId] ?? ''}
-                        onChangeText={(value) =>
+                        onChangeText={(value) => {
+                          const digits = value.replace(/\D/g, '');
+                          const parsed = digits ? Number(digits) : 0;
+                          const clamped = Math.min(available, Math.max(0, parsed));
                           setQuantities((current) => ({
                             ...current,
-                            [line.variantId]: value,
-                          }))
-                        }
+                            [line.variantId]: String(clamped),
+                          }));
+                        }}
                         keyboardType="number-pad"
                         placeholder="0"
                         style={styles.input}
@@ -189,7 +216,7 @@ export default function RefundOrderScreen() {
               <Button
                 label={save.isPending ? 'Registrando…' : 'Confirmar reembolso'}
                 loading={save.isPending}
-                onPress={() => save.mutate()}
+                onPress={confirmRefund}
               />
             </>
           ) : (

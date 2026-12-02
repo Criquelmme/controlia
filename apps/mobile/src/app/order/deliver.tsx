@@ -2,7 +2,7 @@ import { lineAttributes } from '@controlia/domain';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ChevronLeft } from 'lucide-react-native';
+import { ChevronLeft, Minus, Plus } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import {
   Alert,
@@ -12,14 +12,13 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, EmptyState, Field } from '@/components/ui';
+import { Button, Card, EmptyState } from '@/components/ui';
 import { getShop, sendCommand, type ShopResponse } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { colors, radius, spacing } from '@/theme';
+import { colors, spacing } from '@/theme';
 
 export default function DeliverOrderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -38,10 +37,26 @@ export default function DeliverOrderScreen() {
     () => (order?.lines ?? []).filter((line) => line.reserved > 0),
     [order],
   );
-  const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
 
   function valueFor(variantId: string, reserved: number) {
-    return quantities[variantId] ?? String(reserved);
+    return quantities[variantId] ?? reserved;
+  }
+
+  function change(variantId: string, reserved: number, delta: number) {
+    setQuantities((current) => {
+      const base = current[variantId] ?? reserved;
+      const next = Math.min(reserved, Math.max(0, base + delta));
+      return { ...current, [variantId]: next };
+    });
+  }
+
+  function deliverAll() {
+    const next: Record<string, number> = {};
+    pendingLines.forEach((line) => {
+      next[line.variantId] = line.reserved;
+    });
+    setQuantities(next);
   }
 
   const save = useMutation({
@@ -49,7 +64,7 @@ export default function DeliverOrderScreen() {
       const lines = pendingLines
         .map((line) => ({
           variantId: line.variantId,
-          quantity: Number(valueFor(line.variantId, line.reserved)),
+          quantity: valueFor(line.variantId, line.reserved),
         }))
         .filter((line) => line.quantity > 0);
       if (!lines.length) throw new Error('Indica al menos una unidad para entregar.');
@@ -74,7 +89,7 @@ export default function DeliverOrderScreen() {
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior="padding">
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled">
@@ -91,36 +106,58 @@ export default function DeliverOrderScreen() {
           </View>
 
           {pendingLines.length ? (
-            <Card style={styles.section}>
-              {pendingLines.map((line) => (
-                <View key={line.variantId} style={styles.line}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.lineName}>{line.name}</Text>
-                    <Text style={styles.meta}>
-                      {lineAttributes(line)
-                        .map((attribute) => attribute.value)
-                        .join(' / ')}
-                    </Text>
-                    <Text style={styles.meta}>
-                      {line.reserved} disponibles para entregar
-                    </Text>
-                  </View>
-                  <View style={styles.inputBox}>
-                    <Field
-                      label="Cantidad"
-                      value={valueFor(line.variantId, line.reserved)}
-                      onChangeText={(value) =>
-                        setQuantities((current) => ({
-                          ...current,
-                          [line.variantId]: value,
-                        }))
-                      }
-                      keyboardType="number-pad"
-                    />
-                  </View>
-                </View>
-              ))}
-            </Card>
+            <>
+              <Pressable
+                accessibilityRole="button"
+                style={styles.deliverAll}
+                onPress={deliverAll}>
+                <Text style={styles.deliverAllText}>Entregar todo</Text>
+              </Pressable>
+              <Card style={styles.section}>
+                {pendingLines.map((line) => {
+                  const value = valueFor(line.variantId, line.reserved);
+                  return (
+                    <View key={line.variantId} style={styles.line}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.lineName}>{line.name}</Text>
+                        <Text style={styles.meta}>
+                          {lineAttributes(line)
+                            .map((attribute) => attribute.value)
+                            .join(' / ')}
+                        </Text>
+                        <Text style={styles.meta}>
+                          {line.reserved} disponibles para entregar
+                        </Text>
+                      </View>
+                      <View style={styles.stepper}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Quitar una unidad de ${line.name}`}
+                          accessibilityState={{ disabled: value <= 0 }}
+                          disabled={value <= 0}
+                          style={[styles.stepButton, value <= 0 && styles.stepDisabled]}
+                          onPress={() => change(line.variantId, line.reserved, -1)}>
+                          <Minus size={15} color={colors.text} />
+                        </Pressable>
+                        <Text style={styles.quantity}>{value}</Text>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Agregar una unidad de ${line.name}`}
+                          accessibilityState={{ disabled: value >= line.reserved }}
+                          disabled={value >= line.reserved}
+                          style={[
+                            styles.stepButton,
+                            value >= line.reserved && styles.stepDisabled,
+                          ]}
+                          onPress={() => change(line.variantId, line.reserved, 1)}>
+                          <Plus size={15} color={colors.text} />
+                        </Pressable>
+                      </View>
+                    </View>
+                  );
+                })}
+              </Card>
+            </>
           ) : (
             <EmptyState
               title="Sin unidades reservadas"
@@ -153,10 +190,18 @@ const styles = StyleSheet.create({
     letterSpacing: -0.6,
   },
   subtitle: { color: colors.textMuted, fontSize: 13, lineHeight: 19 },
+  deliverAll: {
+    alignSelf: 'flex-end',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: 999,
+    backgroundColor: colors.primarySoft,
+  },
+  deliverAllText: { color: colors.primaryDark, fontWeight: '700', fontSize: 13 },
   section: { gap: spacing.sm },
   line: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
+    alignItems: 'center',
     gap: spacing.md,
     paddingVertical: spacing.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
@@ -164,5 +209,20 @@ const styles = StyleSheet.create({
   },
   lineName: { fontSize: 15, fontWeight: '600', color: colors.text },
   meta: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
-  inputBox: { width: 110 },
+  stepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  stepButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepDisabled: { opacity: 0.4 },
+  quantity: { minWidth: 22, textAlign: 'center', fontWeight: '700', color: colors.text },
 });

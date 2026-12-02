@@ -15,11 +15,14 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Chip, Field } from '@/components/ui';
+import { Button, Card, Chip, Field, PasswordField } from '@/components/ui';
+import { useCaptcha } from '@/components/turnstile';
+import { checkEmailRegistered } from '@/lib/api';
 import type { OnboardingData } from '@/lib/onboarding';
 import { supabase } from '@/lib/supabase';
 import { colors, radius, spacing } from '@/theme';
@@ -73,10 +76,12 @@ const TOTAL = STEP_TITLES.length;
 export default function OnboardingScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
+  const { request: requestCaptcha } = useCaptcha();
   const pager = useRef<ComponentRef<typeof ScrollView>>(null);
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+  const [checkingEmail, setCheckingEmail] = useState(false);
+  const [emailTaken, setEmailTaken] = useState(false);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -88,6 +93,7 @@ export default function OnboardingScreen() {
   const [storePhone, setStorePhone] = useState('');
   const [referral, setReferral] = useState('');
   const [referralOther, setReferralOther] = useState('');
+  const confirmRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const passwordValid = password.length >= 12;
@@ -111,11 +117,68 @@ export default function OnboardingScreen() {
     setStep(target);
   }
 
+  /** Consulta a la API si el correo ya tiene cuenta. Lanza si no se pudo. */
+  async function emailAvailable(): Promise<boolean> {
+    setCheckingEmail(true);
+    try {
+      const exists = await checkEmailRegistered(email.trim());
+      setEmailTaken(exists);
+      return !exists;
+    } finally {
+      setCheckingEmail(false);
+    }
+  }
+
+  function warnEmailTaken() {
+    Alert.alert(
+      'Ese correo ya tiene cuenta',
+      'Inicia sesión con tu contraseña o usa otro correo para registrarte.',
+      [
+        { text: 'Usar otro correo', style: 'cancel' },
+        { text: 'Iniciar sesión', onPress: () => router.replace('/login') },
+      ],
+    );
+  }
+
+  async function next() {
+    if (step === 0) {
+      let available = false;
+      try {
+        available = await emailAvailable();
+      } catch (error) {
+        Alert.alert(
+          'No pudimos comprobar el correo',
+          error instanceof Error ? error.message : 'Revisa tu conexión e intenta de nuevo.',
+        );
+        return;
+      }
+      if (!available) {
+        warnEmailTaken();
+        return;
+      }
+    }
+    goTo(step + 1);
+  }
+
   async function submit() {
     if (!supabase) {
       Alert.alert(
         'Falta configurar Supabase',
         'La app no tiene URL ni publishable key de Supabase.',
+      );
+      return;
+    }
+    // Repetimos la comprobación por si el correo cambió al volver al paso 1.
+    try {
+      if (!(await emailAvailable())) {
+        goTo(0);
+        warnEmailTaken();
+        return;
+      }
+    } catch (error) {
+      Alert.alert(
+        'No pudimos comprobar el correo',
+        error instanceof Error ? error.message : 'Revisa tu conexión e intenta de nuevo.',
       );
       return;
     }
@@ -130,59 +193,31 @@ export default function OnboardingScreen() {
         referral,
         referralOther: referral === 'Otro' ? referralOther.trim() : '',
       };
-      const { data, error } = await supabase.auth.signUp({
+      const captchaToken = await requestCaptcha();
+      const { error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
-        options: { data: { onboarding } },
+        options: {
+          data: { onboarding, needsVerification: true },
+          ...(captchaToken ? { captchaToken } : {}),
+        },
       });
       if (error) throw error;
-      if (data.session) {
-        // `AuthProvider` materializa el onboarding (crea la tienda local).
-        router.replace('/');
-      } else {
-        setPendingEmail(email.trim());
-      }
+      // La confirmación por correo de Supabase está desactivada: `signUp`
+      // devuelve sesión y el gate redirige a /verify según `needsVerification`.
+      router.replace('/');
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Intenta nuevamente.';
-      const friendly = /signup|not allowed|disabled|registro/i.test(message)
-        ? 'El registro está deshabilitado en este momento. Pide acceso al administrador.'
-        : message;
+      const friendly = /captcha|verificación de seguridad/i.test(message)
+        ? 'No pudimos validar la verificación de seguridad. Intenta de nuevo.'
+        : /signup|not allowed|disabled|registro/i.test(message)
+          ? 'El registro está deshabilitado en este momento. Pide acceso al administrador.'
+          : message;
       Alert.alert('No pudimos crear tu cuenta', friendly);
     } finally {
       setBusy(false);
     }
-  }
-
-  async function resend() {
-    if (!supabase || !pendingEmail) return;
-    const { error } = await supabase.auth.resend({
-      type: 'signup',
-      email: pendingEmail,
-    });
-    Alert.alert(
-      error ? 'No pudimos reenviar' : 'Correo reenviado',
-      error ? error.message : 'Revisa tu bandeja de entrada y spam.',
-    );
-  }
-
-  if (pendingEmail) {
-    return (
-      <SafeAreaView style={styles.safe}>
-        <View style={styles.center}>
-          <View style={styles.doneIcon}>
-            <CheckCircle2 size={36} color={colors.green} />
-          </View>
-          <Text style={styles.doneTitle}>Revisa tu correo</Text>
-          <Text style={styles.doneText}>
-            Enviamos un enlace de confirmación a {pendingEmail}. Confírmalo y luego
-            inicia sesión.
-          </Text>
-          <Button label="Ya confirmé, iniciar sesión" onPress={() => router.replace('/login')} />
-          <Button label="Reenviar correo" variant="ghost" onPress={() => void resend()} />
-        </View>
-      </SafeAreaView>
-    );
   }
 
   return (
@@ -190,7 +225,7 @@ export default function OnboardingScreen() {
       <View style={styles.header}>
         <View style={styles.brandRow}>
           <View style={styles.brandMark} />
-          <Text style={styles.brand}>controlia</Text>
+          <Text style={styles.brand}>Controlia</Text>
           <Text style={styles.stepCount}>
             Paso {step + 1} de {TOTAL}
           </Text>
@@ -235,27 +270,39 @@ export default function OnboardingScreen() {
                     <Field
                       label="Correo electrónico"
                       value={email}
-                      onChangeText={setEmail}
+                      onChangeText={(value) => {
+                        setEmail(value);
+                        if (emailTaken) setEmailTaken(false);
+                      }}
                       keyboardType="email-address"
                       autoComplete="email"
                       placeholder="persona@correo.cl"
                     />
-                    <Field
+                    {emailTaken ? (
+                      <Text style={styles.emailTaken}>
+                        Ese correo ya tiene una cuenta. Inicia sesión o usa otro correo.
+                      </Text>
+                    ) : null}
+                    <PasswordField
                       label="Contraseña"
                       value={password}
                       onChangeText={setPassword}
-                      secureTextEntry
                       autoComplete="new-password"
+                      textContentType="newPassword"
                       placeholder="Mínimo 12 caracteres"
-                      hint="Usa al menos 12 caracteres."
+                      minLength={12}
+                      returnKeyType="next"
+                      onSubmitEditing={() => confirmRef.current?.focus()}
                     />
-                    <Field
+                    <PasswordField
                       label="Repite la contraseña"
                       value={confirm}
                       onChangeText={setConfirm}
-                      secureTextEntry
                       autoComplete="new-password"
+                      textContentType="newPassword"
                       placeholder="Repite tu contraseña"
+                      returnKeyType="done"
+                      inputRef={confirmRef}
                     />
                   </Card>
                 </>
@@ -345,7 +392,13 @@ export default function OnboardingScreen() {
               ) : null}
 
               {index >= 4 ? (
-                <PremiumSlide feature={PREMIUM[index - 4]} />
+                <>
+                  <Text style={styles.subtitle}>
+                    Vista previa de una función con licencia. Puedes activarla
+                    más adelante; no es necesaria para crear tu cuenta.
+                  </Text>
+                  <PremiumSlide feature={PREMIUM[index - 4]} />
+                </>
               ) : null}
             </ScrollView>
           ))}
@@ -358,7 +411,7 @@ export default function OnboardingScreen() {
                 <Button
                   label="Atrás"
                   variant="secondary"
-                  disabled={busy}
+                  disabled={busy || checkingEmail}
                   onPress={() => goTo(step - 1)}
                 />
               </View>
@@ -370,13 +423,13 @@ export default function OnboardingScreen() {
                     ? busy
                       ? 'Creando cuenta…'
                       : 'Crear mi cuenta'
-                    : 'Continuar'
+                    : checkingEmail
+                      ? 'Comprobando…'
+                      : 'Continuar'
                 }
-                loading={busy && step === TOTAL - 1}
-                disabled={!canContinue || busy}
-                onPress={() =>
-                  step === TOTAL - 1 ? void submit() : goTo(step + 1)
-                }
+                loading={(busy && step === TOTAL - 1) || checkingEmail}
+                disabled={!canContinue || busy || checkingEmail}
+                onPress={() => (step === TOTAL - 1 ? void submit() : void next())}
               />
             </View>
           </View>
@@ -406,7 +459,7 @@ function PremiumSlide({
           </View>
           <View style={styles.lockBadge}>
             <Lock size={13} color={colors.amber} />
-            <Text style={styles.lockText}>Premium</Text>
+            <Text style={styles.lockText}>Vista previa · Premium</Text>
           </View>
         </View>
         <Text style={styles.premiumTitle}>{feature.title}</Text>
@@ -423,8 +476,8 @@ function PremiumSlide({
       <Card style={styles.lockedNote}>
         <Lock size={18} color={colors.amber} />
         <Text style={styles.lockedText}>
-          Esta función está bloqueada. Podrás activarla más adelante con una
-          licencia desde Más → Sincronización.
+          Esta función se activa con una licencia. Podrás habilitarla cuando
+          quieras desde Más → Sincronización.
         </Text>
       </Card>
       <View style={styles.storeHint}>
@@ -478,6 +531,7 @@ const styles = StyleSheet.create({
     marginTop: -6,
   },
   subtitle: { fontSize: 15, color: colors.textMuted, lineHeight: 22, marginTop: -6 },
+  emailTaken: { fontSize: 12, color: colors.red, marginTop: -spacing.xs },
   section: { gap: 2 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   premium: { gap: spacing.md },
@@ -537,27 +591,4 @@ const styles = StyleSheet.create({
   footerRow: { flexDirection: 'row', gap: spacing.sm },
   footerButton: { flex: 1 },
   footerHint: { fontSize: 11, color: colors.textMuted, textAlign: 'center' },
-  center: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: spacing.xl,
-    gap: spacing.md,
-  },
-  doneIcon: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: colors.greenSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  doneTitle: { fontSize: 26, fontWeight: '800', color: colors.text },
-  doneText: {
-    fontSize: 15,
-    color: colors.textMuted,
-    textAlign: 'center',
-    lineHeight: 22,
-    marginBottom: spacing.sm,
-  },
 });

@@ -7,7 +7,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import { useRouter } from 'expo-router';
-import { ChevronLeft, Minus, Plus } from 'lucide-react-native';
+import { ChevronLeft, Minus, Plus, Search, X } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import {
   Alert,
@@ -40,6 +40,9 @@ import { colors, radius, spacing } from '@/theme';
 type PaymentMode = 'now' | 'later';
 type Method = 'cash' | 'transfer';
 
+/** A partir de esta cantidad de ítems mostramos un buscador inline. */
+const SEARCH_THRESHOLD = 6;
+
 function inAWeek() {
   const date = new Date();
   date.setDate(date.getDate() + 7);
@@ -57,6 +60,8 @@ export default function NewOrderScreen() {
   const [method, setMethod] = useState<Method>('cash');
   const [dueDate, setDueDate] = useState(inAWeek());
   const [notes, setNotes] = useState('');
+  const [clientSearch, setClientSearch] = useState('');
+  const [productSearch, setProductSearch] = useState('');
 
   const query = useQuery({
     queryKey: ['shop', session?.user.id],
@@ -68,6 +73,19 @@ export default function NewOrderScreen() {
   const variants = (shop?.variants ?? []).filter(
     (variant) => variant.active !== false,
   );
+
+  const clientTerm = clientSearch.trim().toLocaleLowerCase();
+  const productTerm = productSearch.trim().toLocaleLowerCase();
+  const filteredClients = clientTerm
+    ? clients.filter((client) => client.name.toLocaleLowerCase().includes(clientTerm))
+    : clients;
+  const filteredVariants = productTerm
+    ? variants.filter((variant) =>
+        variantLabel(variant).toLocaleLowerCase().includes(productTerm),
+      )
+    : variants;
+  const showClientSearch = clients.length > SEARCH_THRESHOLD;
+  const showProductSearch = variants.length > SEARCH_THRESHOLD;
 
   const lines = useMemo(
     () =>
@@ -139,7 +157,7 @@ export default function NewOrderScreen() {
           </View>
           <EmptyState
             title="Prepara tu primera venta"
-            text="Necesitas al menos un cliente y un producto con stock."
+            text="Para crear un pedido necesitas al menos 1 cliente y 1 producto activo."
             action={
               <View style={styles.emptyActions}>
                 {!clients.length ? (
@@ -167,7 +185,7 @@ export default function NewOrderScreen() {
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior="padding">
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled">
@@ -190,8 +208,15 @@ export default function NewOrderScreen() {
                 <Text style={styles.newClientText}>Nuevo cliente</Text>
               </Pressable>
             </View>
+            {showClientSearch ? (
+              <InlineSearch
+                value={clientSearch}
+                onChangeText={setClientSearch}
+                placeholder="Buscar cliente…"
+              />
+            ) : null}
             <View style={styles.chips}>
-              {clients.map((client) => (
+              {filteredClients.map((client) => (
                 <Chip
                   key={client.id}
                   label={client.name}
@@ -200,12 +225,23 @@ export default function NewOrderScreen() {
                 />
               ))}
             </View>
+            {clientTerm && !filteredClients.length ? (
+              <Text style={styles.noResults}>Sin clientes que coincidan.</Text>
+            ) : null}
           </Card>
 
           <Card style={styles.section}>
             <Text style={styles.sectionTitle}>Productos</Text>
-            {variants.map((variant) => {
-              const available = variant.stock - reserved(shop!, variant.id);
+            {showProductSearch ? (
+              <InlineSearch
+                value={productSearch}
+                onChangeText={setProductSearch}
+                placeholder="Buscar producto o variante…"
+              />
+            ) : null}
+            {filteredVariants.map((variant) => {
+              const reservedUnits = reserved(shop!, variant.id);
+              const available = variant.stock - reservedUnits;
               const quantity = cart[variant.id] ?? 0;
               return (
                 <View key={variant.id} style={styles.productRow}>
@@ -215,10 +251,13 @@ export default function NewOrderScreen() {
                     <Text style={styles.meta}>
                       {money(variant.price)} · {available} disponibles
                     </Text>
+                    <Text style={styles.stockHint}>
+                      {variant.stock} en stock − {reservedUnits} reservados
+                    </Text>
                     {quantity > available ? (
                       <Badge
-                        label={`${quantity - available} quedarán faltantes`}
-                        tone="amber"
+                        label={`Sobreventa: faltarán ${quantity - available} unidades`}
+                        tone="red"
                       />
                     ) : null}
                   </View>
@@ -238,6 +277,9 @@ export default function NewOrderScreen() {
                 </View>
               );
             })}
+            {productTerm && !filteredVariants.length ? (
+              <Text style={styles.noResults}>Sin productos que coincidan.</Text>
+            ) : null}
           </Card>
 
           <Card style={styles.section}>
@@ -296,6 +338,38 @@ export default function NewOrderScreen() {
   );
 }
 
+function InlineSearch({
+  value,
+  onChangeText,
+  placeholder,
+}: {
+  value: string;
+  onChangeText: (value: string) => void;
+  placeholder: string;
+}) {
+  return (
+    <View style={styles.searchBox}>
+      <Search size={16} color={colors.textMuted} />
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={colors.textMuted}
+        style={styles.searchInput}
+      />
+      {value.length > 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Limpiar búsqueda"
+          hitSlop={8}
+          onPress={() => onChangeText('')}>
+          <X size={16} color={colors.textMuted} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
@@ -329,6 +403,21 @@ const styles = StyleSheet.create({
   },
   productName: { fontSize: 15, fontWeight: '600', color: colors.text },
   meta: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
+  stockHint: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: 44,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.md,
+    marginBottom: spacing.xs,
+  },
+  searchInput: { flex: 1, fontSize: 15, color: colors.text },
+  noResults: { fontSize: 13, color: colors.textMuted, marginTop: spacing.xs },
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',

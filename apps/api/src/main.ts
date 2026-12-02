@@ -20,6 +20,10 @@ async function bootstrap() {
   app.enableShutdownHooks();
 
   const config = app.get(ConfigService);
+  const whatsappNumberId = config.get<string>('KAPSO_PHONE_NUMBER_ID') ?? '';
+  if (whatsappNumberId) {
+    console.log(`WhatsApp emisor: ${whatsappNumberId}`);
+  }
 
   if (config.get<boolean>('SWAGGER_ENABLED')) {
     const document = SwaggerModule.createDocument(
