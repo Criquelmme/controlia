@@ -128,6 +128,9 @@ export function PasswordField({
   textContentType = 'password',
   hint,
   minLength,
+  maxLength,
+  invalid = false,
+  showCounter = true,
   returnKeyType,
   onSubmitEditing,
   inputRef,
@@ -140,6 +143,11 @@ export function PasswordField({
   textContentType?: TextInputProps['textContentType'];
   hint?: string;
   minLength?: number;
+  maxLength?: number;
+  /** Pinta el borde en rojo cuando el valor no cumple la regla. */
+  invalid?: boolean;
+  /** El contador `n/8` solo tiene sentido en el campo principal. */
+  showCounter?: boolean;
   returnKeyType?: TextInputProps['returnKeyType'];
   onSubmitEditing?: TextInputProps['onSubmitEditing'];
   inputRef?: Ref<ComponentRef<typeof TextInput>>;
@@ -160,7 +168,7 @@ export function PasswordField({
           autoCapitalize="none"
           placeholder={placeholder}
           placeholderTextColor={colors.textMuted}
-          style={[styles.input, styles.passwordInput]}
+          style={[styles.input, styles.passwordInput, invalid && styles.inputInvalid]}
           returnKeyType={returnKeyType}
           onSubmitEditing={onSubmitEditing}
         />
@@ -177,7 +185,7 @@ export function PasswordField({
           )}
         </Pressable>
       </View>
-      {minLength ? (
+      {minLength && showCounter ? (
         <Text
           style={[styles.hint, { color: meetsMin ? colors.green : colors.textMuted }]}>
           {value.length}/{minLength} caracteres{meetsMin ? ' · listo' : ''}
@@ -485,6 +493,7 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   passwordInput: { paddingRight: 44 },
+  inputInvalid: { borderColor: colors.red },
   eye: {
     position: 'absolute',
     right: spacing.md,

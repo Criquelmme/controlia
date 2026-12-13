@@ -1,13 +1,14 @@
 import { useRouter } from 'expo-router';
 import {
   CheckCircle2,
+  Circle,
   Lock,
   ScanLine,
   Sparkles,
   Store,
   Users,
 } from 'lucide-react-native';
-import { useRef, useState, type ComponentRef } from 'react';
+import { useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -20,6 +21,12 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  PASSWORD_MIN_LENGTH,
+  hasSpecialChar,
+  isPasswordValid,
+  passwordIssues,
+} from '@controlia/domain';
 import { Button, Card, Chip, Field, PasswordField } from '@/components/ui';
 import { useCaptcha } from '@/components/turnstile';
 import { checkEmailRegistered } from '@/lib/api';
@@ -93,27 +100,64 @@ export default function OnboardingScreen() {
   const [storePhone, setStorePhone] = useState('');
   const [referral, setReferral] = useState('');
   const [referralOther, setReferralOther] = useState('');
+  const [blocked, setBlocked] = useState(false);
   const confirmRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-  const passwordValid = password.length >= 12;
+  const passwordValid = isPasswordValid(password);
   const passwordsMatch = password.length > 0 && password === confirm;
-  const referralValid =
-    referral.length > 0 && (referral !== 'Otro' || referralOther.trim().length > 0);
 
-  const canContinue = [
-    emailValid && passwordValid && passwordsMatch,
-    name.trim().length > 0,
-    storeName.trim().length > 0,
-    referralValid,
-    true,
-    true,
-    true,
-  ][step];
+  /** Lo que falta para poder avanzar desde el paso indicado. */
+  function issuesFor(index: number): string[] {
+    if (index === 0) {
+      const issues: string[] = [];
+      if (!emailValid) issues.push('Correo válido');
+      issues.push(...passwordIssues(password));
+      if (!confirm) issues.push('Repite la contraseña');
+      else if (!passwordsMatch) issues.push('Las contraseñas coinciden');
+      return issues;
+    }
+    if (index === 1) return name.trim() ? [] : ['Nombre completo'];
+    if (index === 2) return storeName.trim() ? [] : ['Nombre de la tienda'];
+    if (index === 3) {
+      if (!referral) return ['Elige cómo nos conociste'];
+      if (referral === 'Otro' && !referralOther.trim()) {
+        return ['Cuéntanos dónde nos conociste'];
+      }
+      return [];
+    }
+    return [];
+  }
+
+  // Los pasos premium (4-6) son informativos: no exigen datos.
+  const stepIssues = useMemo(
+    () => issuesFor(step),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [step, emailValid, password, confirm, name, storeName, referral, referralOther],
+  );
+  const canContinue = stepIssues.length === 0;
 
   function goTo(index: number) {
     const target = Math.max(0, Math.min(TOTAL - 1, index));
     pager.current?.scrollTo({ x: target * width, animated: true });
+    setStep(target);
+    setBlocked(false);
+  }
+
+  /** El destino real al que se puede ir, respetando la validación del paso. */
+  function allowedStep(requested: number): number {
+    if (requested <= step) return Math.max(0, requested);
+    if (!canContinue) return step;
+    return Math.min(requested, step + 1);
+  }
+
+  function onPageSettled(offsetX: number) {
+    const requested = Math.round(offsetX / width);
+    const target = allowedStep(requested);
+    if (target !== requested) {
+      pager.current?.scrollTo({ x: target * width, animated: true });
+    }
+    setBlocked(target !== requested || (target > step && !canContinue));
     setStep(target);
   }
 
@@ -141,6 +185,10 @@ export default function OnboardingScreen() {
   }
 
   async function next() {
+    if (!canContinue) {
+      setBlocked(true);
+      return;
+    }
     if (step === 0) {
       let available = false;
       try {
@@ -166,6 +214,13 @@ export default function OnboardingScreen() {
         'Falta configurar Supabase',
         'La app no tiene URL ni publishable key de Supabase.',
       );
+      return;
+    }
+    // Todas las vistas con datos deben estar completas antes de crear la cuenta.
+    const firstInvalid = [0, 1, 2, 3].find((index) => issuesFor(index).length > 0);
+    if (firstInvalid !== undefined) {
+      goTo(firstInvalid);
+      setBlocked(true);
       return;
     }
     // Repetimos la comprobación por si el correo cambió al volver al paso 1.
@@ -250,7 +305,7 @@ export default function OnboardingScreen() {
           showsHorizontalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           onMomentumScrollEnd={(event) =>
-            setStep(Math.round(event.nativeEvent.contentOffset.x / width))
+            onPageSettled(event.nativeEvent.contentOffset.x)
           }>
           {STEP_TITLES.map((title, index) => (
             <ScrollView
@@ -289,11 +344,19 @@ export default function OnboardingScreen() {
                       onChangeText={setPassword}
                       autoComplete="new-password"
                       textContentType="newPassword"
-                      placeholder="Mínimo 12 caracteres"
-                      minLength={12}
+                      placeholder={`Mínimo ${PASSWORD_MIN_LENGTH} caracteres y un símbolo`}
+                      minLength={PASSWORD_MIN_LENGTH}
+                      invalid={password.length > 0 && !passwordValid}
                       returnKeyType="next"
                       onSubmitEditing={() => confirmRef.current?.focus()}
                     />
+                    {password.length > 0 ? (
+                      <PasswordChecklist
+                        lengthOk={password.trim().length >= PASSWORD_MIN_LENGTH}
+                        specialOk={hasSpecialChar(password)}
+                        matchOk={passwordsMatch}
+                      />
+                    ) : null}
                     <PasswordField
                       label="Repite la contraseña"
                       value={confirm}
@@ -301,6 +364,8 @@ export default function OnboardingScreen() {
                       autoComplete="new-password"
                       textContentType="newPassword"
                       placeholder="Repite tu contraseña"
+                      showCounter={false}
+                      invalid={confirm.length > 0 && !passwordsMatch}
                       returnKeyType="done"
                       inputRef={confirmRef}
                     />
@@ -438,9 +503,45 @@ export default function OnboardingScreen() {
               ? 'Las funciones premium se activan con una licencia.'
               : 'Desliza o usa Continuar.'}
           </Text>
+          {!canContinue ? (
+            <Text style={[styles.footerMissing, blocked && styles.footerMissingBlocked]}>
+              Falta: {stepIssues.join(' · ')}
+            </Text>
+          ) : null}
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
+  );
+}
+
+function PasswordChecklist({
+  lengthOk,
+  specialOk,
+  matchOk,
+}: {
+  lengthOk: boolean;
+  specialOk: boolean;
+  matchOk: boolean;
+}) {
+  return (
+    <View style={styles.checklist}>
+      <CheckRow ok={lengthOk} label={`Mínimo ${PASSWORD_MIN_LENGTH} caracteres`} />
+      <CheckRow ok={specialOk} label="Al menos un carácter especial (! @ # $ %)" />
+      <CheckRow ok={matchOk} label="Las contraseñas coinciden" />
+    </View>
+  );
+}
+
+function CheckRow({ ok, label }: { ok: boolean; label: string }) {
+  return (
+    <View style={styles.checkRow}>
+      {ok ? (
+        <CheckCircle2 size={14} color={colors.green} />
+      ) : (
+        <Circle size={14} color={colors.textMuted} />
+      )}
+      <Text style={[styles.checkText, ok && styles.checkTextOk]}>{label}</Text>
+    </View>
   );
 }
 
@@ -591,4 +692,10 @@ const styles = StyleSheet.create({
   footerRow: { flexDirection: 'row', gap: spacing.sm },
   footerButton: { flex: 1 },
   footerHint: { fontSize: 11, color: colors.textMuted, textAlign: 'center' },
+  footerMissing: { fontSize: 11, color: colors.textMuted, textAlign: 'center' },
+  footerMissingBlocked: { color: colors.red, fontWeight: '700' },
+  checklist: { gap: 4, marginTop: -spacing.xs, marginBottom: spacing.xs },
+  checkRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  checkText: { fontSize: 12, color: colors.textMuted, flex: 1 },
+  checkTextOk: { color: colors.green },
 });

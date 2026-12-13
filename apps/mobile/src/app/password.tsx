@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { PASSWORD_MIN_LENGTH, isPasswordValid } from '@controlia/domain';
 import {
   Button,
   Card,
@@ -137,8 +138,11 @@ export default function PasswordScreen() {
 
   async function save() {
     if (!supabase) return;
-    if (password.length < 12) {
-      Alert.alert('Contraseña corta', 'Usa al menos 12 caracteres.');
+    if (!isPasswordValid(password)) {
+      Alert.alert(
+        'Contraseña incompleta',
+        `Debe tener al menos ${PASSWORD_MIN_LENGTH} caracteres y un símbolo (! @ # $ %).`,
+      );
       return;
     }
     if (password !== repeat) {
@@ -246,7 +250,9 @@ export default function PasswordScreen() {
                   onChangeText={setPassword}
                   autoComplete="new-password"
                   textContentType="newPassword"
-                  minLength={12}
+                  placeholder={`Mínimo ${PASSWORD_MIN_LENGTH} caracteres y un símbolo`}
+                  minLength={PASSWORD_MIN_LENGTH}
+                  invalid={password.length > 0 && !isPasswordValid(password)}
                   returnKeyType="next"
                   onSubmitEditing={() => repeatRef.current?.focus()}
                 />
@@ -256,6 +262,9 @@ export default function PasswordScreen() {
                   onChangeText={setRepeat}
                   autoComplete="new-password"
                   textContentType="newPassword"
+                  placeholder="Repite tu contraseña"
+                  showCounter={false}
+                  invalid={repeat.length > 0 && repeat !== password}
                   returnKeyType="done"
                   onSubmitEditing={() => void save()}
                   inputRef={repeatRef}

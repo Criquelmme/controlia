@@ -1310,3 +1310,11 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
   shop.operations.push(cmd.id);
   return shop;
 }
+
+export {
+  PASSWORD_MIN_LENGTH,
+  PASSWORD_SPECIAL_HINT,
+  hasSpecialChar,
+  isPasswordValid,
+  passwordIssues,
+} from './password';
