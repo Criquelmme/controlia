@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { RESET_CONFIRM_WORD, isResetConfirmed } from '@controlia/domain';
 import { Button, Card, Field, SectionTitle } from '@/components/ui';
 import { activeOwnerId, resetShop } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -11,7 +12,7 @@ import { resetLocalShop } from '@/lib/local-shop';
 import { persister } from '@/lib/query';
 import { colors, radius, spacing } from '@/theme';
 
-const CONFIRM_WORD = 'REINICIAR';
+const CONFIRM_WORD = RESET_CONFIRM_WORD;
 
 const DELETED = [
   'La tienda de este teléfono: productos, stock, pedidos, pagos, clientes, proveedores y tiendas.',
@@ -28,7 +29,7 @@ export default function ResetScreen() {
   const [word, setWord] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const confirmed = word.trim().toUpperCase() === CONFIRM_WORD;
+  const confirmed = isResetConfirmed(word);
 
   async function run() {
     const token = session?.access_token ?? '';

@@ -1318,3 +1318,5 @@ export {
   isPasswordValid,
   passwordIssues,
 } from './password';
+
+export { RESET_CONFIRM_WORD, isResetConfirmed } from './reset';
