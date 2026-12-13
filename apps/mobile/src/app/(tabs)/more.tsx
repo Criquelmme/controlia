@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { ChevronRight, KeyRound, Package, Sparkles, Store, Tags, UserPlus, Users } from 'lucide-react-native';
+import { ChevronRight, KeyRound, Package, RotateCcw, Sparkles, Store, Tags, UserPlus, Users } from 'lucide-react-native';
 import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -192,6 +192,24 @@ export default function MoreScreen() {
           <Text style={styles.hint}>Lectura offline incluida con los últimos datos sincronizados.</Text>
         </Card>
 
+        <Card style={[styles.card, styles.danger]}>
+          <Text style={styles.label}>Reiniciar app</Text>
+          <Text style={styles.hint}>
+            Deja la tienda en cero en este teléfono y en el servidor. Tu cuenta y tu
+            licencia se mantienen.
+          </Text>
+          <Pressable
+            style={styles.menuRow}
+            accessibilityRole="button"
+            onPress={() => router.push('/reset')}>
+            <RotateCcw size={18} color={colors.red} />
+            <Text style={[styles.menuLabel, { color: colors.red }]}>
+              Borrar todos los datos
+            </Text>
+            <ChevronRight size={16} color={colors.red} />
+          </Pressable>
+        </Card>
+
         <View style={styles.actions}>
           <Button label="Cerrar sesión" variant="secondary" onPress={() => void signOut()} />
         </View>
@@ -212,6 +230,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   menuLabel: { flex: 1, fontSize: 15, fontWeight: '600', color: colors.text },
+  danger: { borderColor: colors.red, backgroundColor: colors.redSoft },
   divider: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: colors.border,

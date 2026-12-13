@@ -195,6 +195,14 @@ export type SyncResult = ShopResponse & {
 };
 
 /**
+ * Borra la tienda del servidor (documento + fotos sincronizadas).
+ * Irreversible: la app solo lo llama desde "Reiniciar app".
+ */
+export async function resetShop(token: string): Promise<{ ok: true }> {
+  return request<{ ok: true }>('/shop/reset', token, { method: 'POST' }, 30_000);
+}
+
+/**
  * Sincronización con el servidor: sube los comandos pendientes, adopta el
  * documento autoritativo y reaplica los comandos creados durante el viaje.
  */

@@ -15,6 +15,12 @@ export class ShopService {
     return this.store.readShop(owner);
   }
 
+  /** Deja la tienda del usuario en cero en el servidor. */
+  async reset(owner: string): Promise<{ ok: true }> {
+    await this.store.resetShop(owner);
+    return { ok: true };
+  }
+
   async apply(owner: string, command: Command): Promise<{ version: number; shop: Shop }> {
     for (let attempt = 0; attempt < 5; attempt++) {
       const current = await this.store.readShop(owner);

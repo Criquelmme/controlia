@@ -116,4 +116,16 @@ export class ShopController {
       throw error;
     }
   }
+
+  @Post('reset')
+  @ApiOperation({
+    summary: 'Borrar la tienda del servidor (tienda en cero)',
+    description:
+      'Elimina el documento de la tienda y las fotos sincronizadas del usuario. ' +
+      'Es irreversible; la app lo usa desde "Reiniciar app" con doble confirmación.',
+  })
+  @ApiOkResponse({ description: 'Tienda borrada.', schema: { example: { ok: true } } })
+  reset(@CurrentUser() user: SessionUser) {
+    return this.shop.reset(user.shopOwnerId);
+  }
 }

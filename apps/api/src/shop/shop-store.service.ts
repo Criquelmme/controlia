@@ -20,6 +20,28 @@ export class ShopStoreService {
     return { version: data.version as number, shop: normalizeShop(data.data as Shop) };
   }
 
+  /**
+   * Borra la tienda del usuario en el servidor y las fotos sincronizadas.
+   * Se usa al reiniciar la app desde el dispositivo: deja todo en cero.
+   */
+  async resetShop(owner: string): Promise<void> {
+    const shop = await this.supabase.adminClient.from('shops').delete().eq('owner', owner);
+    if (shop.error) {
+      throw new ServiceUnavailableException(
+        'No se pudo borrar la tienda del servidor. Intenta nuevamente.',
+      );
+    }
+    const photos = await this.supabase.adminClient
+      .from('photos')
+      .delete()
+      .eq('owner', owner);
+    if (photos.error) {
+      throw new ServiceUnavailableException(
+        'No se pudieron borrar las fotos del servidor. Intenta nuevamente.',
+      );
+    }
+  }
+
   async writeShop(owner: string, version: number, next: Shop): Promise<boolean> {
     if (version === 0) {
       const { error } = await this.supabase.adminClient

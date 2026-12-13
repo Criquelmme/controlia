@@ -95,6 +95,7 @@ function Gate() {
         name="assistant/index"
         options={{ animation: 'slide_from_right' }}
       />
+      <Stack.Screen name="reset" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen
         name="client/edit"
         options={{ presentation: 'modal', animation: 'slide_from_bottom' }}

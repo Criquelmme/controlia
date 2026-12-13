@@ -280,6 +280,18 @@ export function pendingCommands(owner: string): Command[] {
   }));
 }
 
+/**
+ * Borra todos los datos locales del dueño: documento, comandos pendientes y
+ * fotos. Se usa al reiniciar la app.
+ */
+export function resetLocalShop(owner: string): void {
+  db.withTransactionSync(() => {
+    db.runSync('DELETE FROM commands WHERE owner = ?', [owner]);
+    db.runSync('DELETE FROM photos WHERE owner = ?', [owner]);
+    db.runSync('DELETE FROM shop WHERE owner = ?', [owner]);
+  });
+}
+
 export function ackCommands(owner: string, ids: string[]): void {
   if (!ids.length) return;
   const placeholders = ids.map(() => '?').join(',');
