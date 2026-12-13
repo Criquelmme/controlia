@@ -52,7 +52,9 @@ export default function DashboardScreen() {
   const pendingPayments = (shop?.orders ?? []).filter(
     (order) => order.status !== 'cancelled' && !order.paidAt,
   );
-  const overdue = pendingPayments.filter((order) => order.dueDate < today());
+  const overdue = pendingPayments.filter(
+    (order) => !!order.dueDate && order.dueDate < today(),
+  );
   const pendingTotal = pendingPayments.reduce((sum, order) => sum + order.total, 0);
   const missingUnits =
     shop?.orders.reduce((sum, order) => sum + missing(order), 0) ?? 0;

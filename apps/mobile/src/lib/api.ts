@@ -1,4 +1,4 @@
-import { emptyShop, type Shop } from '@controlia/domain';
+import { applyCommand, emptyShop, type Shop } from '@controlia/domain';
 import {
   ackCommands,
   applyLocalCommand,
@@ -212,12 +212,33 @@ export async function syncShop(token: string): Promise<SyncResult> {
     45_000,
   );
 
+  const failedList = remote.failed ?? [];
+  const failedIds = new Set(failedList.map((item) => item.id));
   const sent = new Set(pending.map((command) => command.id));
   const extra = pendingCommands(owner).filter((command) => !sent.has(command.id));
-  const local = replaceFromServer(owner, remote.version, remote.shop, extra);
-  ackCommands(owner, [...sent]);
+  // Los comandos rechazados NO se confirman: quedan en la cola para reintentarse
+  // y se reaplican sobre el snapshot para que el cambio no desaparezca de la UI.
+  const rejected: Command[] = [];
+  for (const command of pending) {
+    if (!failedIds.has(command.id)) continue;
+    try {
+      applyCommand(remote.shop, command);
+      rejected.push(command);
+    } catch {
+      // El servidor lo rechazó por una regla de negocio: no se reaplica, pero
+      // sigue pendiente para el próximo intento y se informa al usuario.
+    }
+  }
+  const local = replaceFromServer(owner, remote.version, remote.shop, [
+    ...extra,
+    ...rejected,
+  ]);
+  ackCommands(
+    owner,
+    [...sent].filter((id) => !failedIds.has(id)),
+  );
 
-  return { ...local, failed: remote.failed ?? [] };
+  return { ...local, failed: failedList };
 }
 
 export type Entitlement = {

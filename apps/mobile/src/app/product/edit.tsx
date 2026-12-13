@@ -33,7 +33,11 @@ import { capturePhoto, type CapturedPhoto, type PhotoSource } from '@/lib/scan';
 import { hasEntitlement, syncPhotos } from '@/lib/sync';
 import { colors, spacing } from '@/theme';
 
-type Attr = { name: string; value: string };
+/** `key` es solo de la UI: da identidad estable a cada fila al borrar/editar. */
+type Attr = { key: string; name: string; value: string };
+
+/** Lo que devuelve el asistente al detectar campos: sin identidad de UI. */
+type ScannedAttr = { name: string; value: string };
 
 type ProductScanFields = {
   name?: string;
@@ -43,8 +47,12 @@ type ProductScanFields = {
   unit?: string;
   purchasePrice?: number;
   suggestedPrice?: number;
-  attributes?: Attr[];
+  attributes?: ScannedAttr[];
 };
+
+function newAttr(name = '', value = ''): Attr {
+  return { key: Crypto.randomUUID(), name, value };
+}
 
 type Form = {
   name: string;
@@ -164,10 +172,10 @@ export default function ProductEditScreen() {
       minStock: existing.minStock !== undefined ? String(existing.minStock) : '',
       attributes:
         existing.attributes?.length
-          ? existing.attributes
+          ? existing.attributes.map((attr) => newAttr(attr.name, attr.value))
           : [
-              ...(existing.size ? [{ name: 'Talla', value: existing.size }] : []),
-              ...(existing.color ? [{ name: 'Color', value: existing.color }] : []),
+              ...(existing.size ? [newAttr('Talla', existing.size)] : []),
+              ...(existing.color ? [newAttr('Color', existing.color)] : []),
             ],
     });
   }, [existing?.id]);
@@ -192,22 +200,24 @@ export default function ProductEditScreen() {
     const category = categories.find((item) => item.id === categoryId);
     setForm((current) => {
       const names = category?.attributes ?? [];
-      const byName = new Map(current.attributes.map((attr) => [attr.name, attr.value]));
+      const byName = new Map(current.attributes.map((attr) => [attr.name, attr]));
       return {
         ...current,
         categoryId,
         attributes: names.length
-          ? names.map((name) => ({ name, value: byName.get(name) ?? '' }))
+          ? names.map(
+              (name) => byName.get(name) ?? newAttr(name),
+            )
           : current.attributes,
       };
     });
   }
 
-  function setAttribute(index: number, key: keyof Attr, value: string) {
+  function setAttribute(key: string, field: 'name' | 'value', value: string) {
     setForm((current) => ({
       ...current,
-      attributes: current.attributes.map((attr, position) =>
-        position === index ? { ...attr, [key]: value } : attr,
+      attributes: current.attributes.map((attr) =>
+        attr.key === key ? { ...attr, [field]: value } : attr,
       ),
     }));
   }
@@ -332,16 +342,16 @@ export default function ProductEditScreen() {
       let attributes = current.attributes;
       if (!hasAttributes && detected.length) {
         attributes = category?.attributes.length
-          ? category.attributes.map((name) => ({
-              name,
-              value:
-                detected.find(
-                  (attr) => normalize(attr.name) === normalize(name),
-                )?.value ?? '',
-            }))
-          : detected;
+          ? category.attributes.map((name) =>
+              newAttr(
+                name,
+                detected.find((attr) => normalize(attr.name) === normalize(name))?.value ??
+                  '',
+              ),
+            )
+          : detected.map((attr) => newAttr(attr.name, attr.value));
       } else if (!hasAttributes && category?.attributes.length) {
-        attributes = category.attributes.map((name) => ({ name, value: '' }));
+        attributes = category.attributes.map((name) => newAttr(name));
       }
 
       return {
@@ -603,20 +613,20 @@ export default function ProductEditScreen() {
               <Pressable
                 style={styles.smallAction}
                 onPress={() =>
-                  set('attributes', [...form.attributes, { name: '', value: '' }])
+                  set('attributes', [...form.attributes, newAttr()])
                 }>
                 <Plus size={14} color={colors.primary} />
                 <Text style={styles.smallActionText}>Agregar</Text>
               </Pressable>
             </View>
             {form.attributes.length ? (
-              form.attributes.map((attr, index) => (
-                <View key={index} style={styles.attrRow}>
+              form.attributes.map((attr) => (
+                <View key={attr.key} style={styles.attrRow}>
                   <View style={{ flex: 0.8 }}>
                     <Field
                       label="Nombre"
                       value={attr.name}
-                      onChangeText={(value) => setAttribute(index, 'name', value)}
+                      onChangeText={(value) => setAttribute(attr.key, 'name', value)}
                       placeholder="Talla"
                       autoCapitalize="words"
                     />
@@ -625,7 +635,7 @@ export default function ProductEditScreen() {
                     <Field
                       label="Valor"
                       value={attr.value}
-                      onChangeText={(value) => setAttribute(index, 'value', value)}
+                      onChangeText={(value) => setAttribute(attr.key, 'value', value)}
                       placeholder="M"
                       autoCapitalize="words"
                     />
@@ -635,7 +645,7 @@ export default function ProductEditScreen() {
                     onPress={() =>
                       set(
                         'attributes',
-                        form.attributes.filter((_, position) => position !== index),
+                        form.attributes.filter((item) => item.key !== attr.key),
                       )
                     }>
                     <Trash2 size={16} color={colors.red} />

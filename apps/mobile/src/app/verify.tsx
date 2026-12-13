@@ -139,6 +139,8 @@ export default function VerifyScreen() {
           <Card style={styles.card}>
             <Button
               label="Recibir por correo"
+              loading={sending && channel === 'email'}
+              disabled={sending}
               onPress={() => void choose('email')}
             />
             <Text style={styles.hint}>
@@ -150,6 +152,8 @@ export default function VerifyScreen() {
             <Button
               label="Recibir por WhatsApp"
               variant="secondary"
+              loading={sending && channel === 'whatsapp'}
+              disabled={sending}
               onPress={() => void choose('whatsapp')}
             />
             <Text style={styles.hint}>

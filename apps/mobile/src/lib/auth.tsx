@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -33,12 +34,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   // El dueño de la tienda local: `shop_owner` para colaboradores, o el propio
-  // usuario. Se fija antes de renderizar a los hijos para que sus consultas ya
-  // tengan la clave correcta.
-  const assignedOwner = session?.user.app_metadata?.shop_owner;
-  setActiveOwner(
-    typeof assignedOwner === 'string' ? assignedOwner : (session?.user.id ?? null),
+  // usuario. Se fija en un layout effect y los hijos no se renderizan hasta que
+  // el valor global quedó aplicado, para que sus consultas usen la clave
+  // correcta (sin efectos secundarios durante el render).
+  const owner = useMemo(() => {
+    const assigned = session?.user.app_metadata?.shop_owner;
+    return typeof assigned === 'string' ? assigned : (session?.user.id ?? null);
+  }, [session]);
+  const [committedOwner, setCommittedOwner] = useState<string | null | undefined>(
+    undefined,
   );
+  useLayoutEffect(() => {
+    setActiveOwner(owner);
+    setCommittedOwner(owner);
+  }, [owner]);
+  const ownerReady = committedOwner === owner;
 
   // Fija la sesión y materializa el onboarding (primera tienda) antes de que
   // las pantallas consulten la tienda local. Así se evita que el seed la pise.
@@ -150,7 +160,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {ownerReady ? children : null}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth(): AuthState {

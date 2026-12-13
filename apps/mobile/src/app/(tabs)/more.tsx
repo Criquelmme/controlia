@@ -163,6 +163,7 @@ export default function MoreScreen() {
               <Button
                 label={redeem.isPending ? 'Activando…' : 'Activar licencia'}
                 loading={redeem.isPending}
+                disabled={!code.trim()}
                 onPress={() => redeem.mutate()}
               />
             </>

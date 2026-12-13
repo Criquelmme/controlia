@@ -162,7 +162,7 @@ export type LocalPhoto = {
 
 /**
  * Registra una foto tomada de un producto o proveedor.
- * Guarda SIEMPRE una copia local del archivo y, adem��s, el contenido en base64.
+ * Guarda SIEMPRE una copia local del archivo y, además, el contenido en base64.
  */
 export function recordPhoto(photo: Omit<LocalPhoto, 'synced'> & { synced?: boolean }): void {
   db.runSync(

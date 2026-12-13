@@ -109,6 +109,10 @@ export function CaptchaProvider({ children }: { children: ReactNode }) {
 
   const request = useCallback(() => {
     if (!SITE_KEY) return Promise.resolve('');
+    // Un doble toque no debe dejar la promesa anterior colgada para siempre.
+    const previous = pending.current;
+    pending.current = null;
+    previous?.reject(new Error('Verificación reemplazada.'));
     return new Promise<string>((resolve, reject) => {
       pending.current = { resolve, reject };
       setError(null);

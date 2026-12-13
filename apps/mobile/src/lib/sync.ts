@@ -1,7 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
-import { activeOwnerId, getEntitlement, syncShop, uploadPhoto } from './api';
+import {
+  activeOwnerId,
+  getEntitlement,
+  syncShop,
+  uploadPhoto,
+  type ShopResponse,
+} from './api';
 import { listUnsyncedPhotos, markPhotoSynced } from './local-shop';
 import { useAuth } from './auth';
 
@@ -65,23 +71,27 @@ export function useAutoSync(): void {
   const queryClient = useQueryClient();
   const token = session?.access_token ?? '';
   const userId = session?.user.id;
+  // Fuera del efecto: un refresh de sesión no debe reiniciar el throttle.
+  const lastSyncAt = useRef(0);
 
   useEffect(() => {
     if (!token) return;
-    let last = 0;
     let running = false;
 
     async function run() {
-      if (running || Date.now() - last < 60_000) return;
+      if (running || Date.now() - lastSyncAt.current < 60_000) return;
       running = true;
-      last = Date.now();
+      lastSyncAt.current = Date.now();
       try {
         if (!(await hasEntitlement(token))) return;
         const result = await syncShop(token);
-        queryClient.setQueryData(['shop', userId], {
-          version: result.version,
-          shop: result.shop,
-        });
+        // El snapshot remoto es más viejo que cualquier mutación que ocurrió
+        // mientras viajaba la petición: no pisar una versión local más nueva.
+        queryClient.setQueryData<ShopResponse>(['shop', userId], (current) =>
+          current && current.version > result.version
+            ? current
+            : { version: result.version, shop: result.shop },
+        );
         // Fotos de productos/proveedores: sincronizar solo con licencia activa.
         await syncPhotos(token, activeOwnerId() ?? userId ?? '');
       } catch {
