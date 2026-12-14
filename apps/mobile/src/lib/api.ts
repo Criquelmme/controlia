@@ -226,8 +226,10 @@ export async function syncShop(token: string): Promise<SyncResult> {
   const failedIds = new Set(failedList.map((item) => item.id));
   const sent = new Set(pending.map((command) => command.id));
   const extra = pendingCommands(owner).filter((command) => !sent.has(command.id));
-  // Los comandos rechazados NO se confirman: quedan en la cola para reintentarse
-  // y se reaplican sobre el snapshot para que el cambio no desaparezca de la UI.
+  // Un comando rechazado por una regla de negocio nunca va a funcionar (p. ej.
+  // referencia a un producto que ya no existe). Se descarta de la cola para no
+  // bloquear las próximas sincronizaciones; si todavía puede aplicarse
+  // localmente, se conserva su efecto en este teléfono.
   const rejected: Command[] = [];
   for (const command of pending) {
     if (!failedIds.has(command.id)) continue;
@@ -235,18 +237,14 @@ export async function syncShop(token: string): Promise<SyncResult> {
       applyCommand(remote.shop, command);
       rejected.push(command);
     } catch {
-      // El servidor lo rechazó por una regla de negocio: no se reaplica, pero
-      // sigue pendiente para el próximo intento y se informa al usuario.
+      // No se puede reaplicar: se descarta y se informa una sola vez.
     }
   }
   const local = replaceFromServer(owner, remote.version, remote.shop, [
     ...extra,
     ...rejected,
   ]);
-  ackCommands(
-    owner,
-    [...sent].filter((id) => !failedIds.has(id)),
-  );
+  ackCommands(owner, [...sent]);
 
   return { ...local, failed: failedList };
 }
