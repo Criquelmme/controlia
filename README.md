@@ -83,7 +83,7 @@ La autenticación de la app es **Bearer** con el access token de Supabase. La AP
 
 ### Comandos principales
 
-`client.save`, `variant.create`, `variant.save`, `variant.prices`, `stock.adjust`, `category.save`, `category.archive`, `supplier.save`, `supplier.archive`, `store.save`, `store.archive`, `store.setDefault`, `order.create`, `order.deliver`, `order.cancel`, `payment.record`, `payment.reschedule`, `refund.create`, `supply.create`, `supply.receive`, `supply.cancel`.
+`client.save`, `variant.create`, `variant.save`, `variant.prices`, `stock.adjust`, `category.save`, `category.archive`, `supplier.save`, `supplier.archive`, `store.save`, `store.archive`, `store.setDefault`, `order.create`, `order.deliver`, `order.cancel`, `payment.record`, `payment.reschedule`, `refund.create`, `supply.create`, `supply.receive`, `supply.cancel`, `cash.move`, `cash.void`.
 
 Todos son idempotentes por `id` y se aplican sobre el documento atómico de la tienda con control de versión.
 
@@ -105,6 +105,7 @@ Incluye:
 - Precios masivos por margen sobre costo o sobre venta, con redondeos e historial.
 - Proveedores y tiendas con geolocalización: GPS, coordenadas manuales, enlace a Maps y distancia.
 - Pedidos con entrega parcial, pago, cancelación e historial.
+- Caja chica: fondo inicial, ingresos, compras/gastos extra y retiros, con saldo propio independiente de las ventas.
 - Caché de lectura del último snapshot sincronizado.
 - Asistente con IA usando la API key del proveedor; guardada en SecureStore y nunca persistida en la API.
 - Fotos de productos/proveedores: se guardan SIEMPRE localmente (archivo + base64) y se sincronizan al servidor SOLO con licencia activa.

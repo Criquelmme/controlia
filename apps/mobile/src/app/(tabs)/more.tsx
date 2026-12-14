@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { ChevronRight, KeyRound, Package, RotateCcw, Settings, Sparkles, Store, Tags, UserPlus, Users } from 'lucide-react-native';
+import { ChevronRight, KeyRound, Package, RotateCcw, Settings, Sparkles, Store, Tags, UserPlus, Users, Wallet } from 'lucide-react-native';
 import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -101,6 +101,12 @@ export default function MoreScreen() {
           <Pressable style={styles.menuRow} onPress={() => router.push('/supply')}>
             <Package size={18} color={colors.primary} />
             <Text style={styles.menuLabel}>Encargos</Text>
+            <ChevronRight size={16} color={colors.textMuted} />
+          </Pressable>
+          <View style={styles.divider} />
+          <Pressable style={styles.menuRow} onPress={() => router.push('/cash')}>
+            <Wallet size={18} color={colors.primary} />
+            <Text style={styles.menuLabel}>Caja chica</Text>
             <ChevronRight size={16} color={colors.textMuted} />
           </Pressable>
           <View style={styles.divider} />

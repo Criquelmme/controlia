@@ -199,6 +199,40 @@ export type Movement = {
   orderId?: string;
 };
 
+export type CashMovementType = 'in' | 'out';
+export type CashCategory =
+  | 'initial'
+  | 'other_in'
+  | 'purchase'
+  | 'expense'
+  | 'withdrawal'
+  | 'other_out';
+
+export const CASH_CATEGORIES: {
+  id: CashCategory;
+  label: string;
+  type: CashMovementType;
+}[] = [
+  { id: 'initial', label: 'Fondo inicial', type: 'in' },
+  { id: 'other_in', label: 'Otro ingreso', type: 'in' },
+  { id: 'purchase', label: 'Compra de insumos', type: 'out' },
+  { id: 'expense', label: 'Gasto extra', type: 'out' },
+  { id: 'withdrawal', label: 'Retiro', type: 'out' },
+  { id: 'other_out', label: 'Otro egreso', type: 'out' },
+];
+
+/** Movimiento manual de caja chica (independiente de las ventas). */
+export type CashMovement = {
+  id: string;
+  at: string;
+  type: CashMovementType;
+  category: CashCategory;
+  amount: number;
+  note: string;
+  voidedAt?: string;
+  createdBy?: string;
+};
+
 export type PriceChange = {
   id: string;
   at: string;
@@ -224,6 +258,7 @@ export type Shop = {
   orders: Order[];
   supplies: Supply[];
   movements: Movement[];
+  cashMovements: CashMovement[];
   priceChanges: PriceChange[];
   operations: string[];
 };
@@ -402,6 +437,7 @@ export const emptyShop = (): Shop => ({
   orders: [],
   supplies: [],
   movements: [],
+  cashMovements: [],
   priceChanges: [],
   operations: [],
 });
@@ -455,8 +491,42 @@ export function normalizeShop(input: Shop | null | undefined): Shop {
     })),
     supplies: Array.isArray(source.supplies) ? source.supplies : [],
     movements: Array.isArray(source.movements) ? source.movements : [],
+    cashMovements: (Array.isArray(source.cashMovements) ? source.cashMovements : []).filter(
+      (movement) => movement && typeof movement === 'object',
+    ),
     priceChanges: Array.isArray(source.priceChanges) ? source.priceChanges : [],
     operations: Array.isArray(source.operations) ? source.operations : [],
+  };
+}
+
+export function cashCategoryLabel(category: CashCategory): string {
+  return CASH_CATEGORIES.find((item) => item.id === category)?.label ?? 'Movimiento';
+}
+
+export type CashSummary = {
+  income: number;
+  expense: number;
+  balance: number;
+  movements: CashMovement[];
+};
+
+/** Saldo y movimientos de caja chica. Las ventas no afectan este saldo. */
+export function cashSummary(shop: Shop): CashSummary {
+  const list = Array.isArray(shop.cashMovements) ? shop.cashMovements : [];
+  let income = 0;
+  let expense = 0;
+  for (const movement of list) {
+    if (movement.voidedAt) continue;
+    if (movement.type === 'in') income += movement.amount;
+    else expense += movement.amount;
+  }
+  return {
+    income,
+    expense,
+    balance: income - expense,
+    movements: [...list].sort(
+      (a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id),
+    ),
   };
 }
 
@@ -1443,6 +1513,38 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
         return fail('El encargo ya está cerrado.');
       }
       supply.cancelled = true;
+      break;
+    }
+
+    case 'cash.move': {
+      if (p.type !== 'in' && p.type !== 'out') {
+        return fail('Selecciona si el movimiento es ingreso o egreso.');
+      }
+      const category = CASH_CATEGORIES.find((item) => item.id === p.category);
+      if (!category) return fail('Selecciona una categoría válida.');
+      if (category.type !== p.type) {
+        return fail('La categoría no corresponde al tipo de movimiento.');
+      }
+      const amount = num(p.amount, 'Monto', 1, 1000000000);
+      const note = str(p.note ?? '', 'Descripción', p.type === 'out', 300);
+      const createdBy = optionalStr(p.createdBy, 'Registrado por', 320);
+      shop.cashMovements.push({
+        id: crypto.randomUUID(),
+        at,
+        type: p.type,
+        category: category.id,
+        amount,
+        note,
+        ...(createdBy ? { createdBy } : {}),
+      });
+      break;
+    }
+
+    case 'cash.void': {
+      const movement = shop.cashMovements.find((item) => item.id === p.movementId) ??
+        fail('El movimiento no existe.');
+      if (movement.voidedAt) return fail('El movimiento ya fue anulado.');
+      movement.voidedAt = at;
       break;
     }
 
