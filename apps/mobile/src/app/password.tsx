@@ -4,6 +4,7 @@ import {
   Alert,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -26,10 +27,11 @@ import {
   checkVerification,
   getVerificationPhone,
   startVerification,
+  type VerificationChannel,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { colors, spacing } from '@/theme';
+import { colors, radius, spacing } from '@/theme';
 
 const COOLDOWN_SECONDS = 30;
 
@@ -51,6 +53,7 @@ export default function PasswordScreen() {
     typeof onboarding.phone === 'string' ? onboarding.phone.replace(/\D/g, '') : '';
 
   const [phone, setPhone] = useState(registered);
+  const [channel, setChannel] = useState<VerificationChannel>('email');
   const [missing, setMissing] = useState(false);
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
@@ -66,6 +69,8 @@ export default function PasswordScreen() {
   useEffect(() => {
     let active = true;
     void (async () => {
+      // El correo siempre está disponible (el registro exige correo). El
+      // WhatsApp solo si hay teléfono registrado.
       let target = registered;
       if (!target) {
         try {
@@ -76,14 +81,15 @@ export default function PasswordScreen() {
         }
       }
       if (!active) return;
-      if (!target) {
+      if (target) setPhone(target);
+      const emailAvailable = Boolean(session?.user.email);
+      if (!emailAvailable && !target) {
         setMissing(true);
         return;
       }
-      setPhone(target);
       if (!started.current) {
         started.current = true;
-        void send();
+        void send(emailAvailable ? 'email' : 'whatsapp');
       }
     })();
     return () => {
@@ -99,13 +105,30 @@ export default function PasswordScreen() {
     return () => clearTimeout(timer);
   }, [cooldown]);
 
-  async function send() {
+  const emailAvailable = Boolean(session?.user.email);
+  const phoneAvailable = phone.length >= 8;
+
+  async function send(target?: VerificationChannel) {
+    const active = target ?? channel;
+    if (active === 'whatsapp' && !phoneAvailable) {
+      Alert.alert(
+        'No tienes un número registrado',
+        'Usa la verificación por correo.',
+      );
+      return;
+    }
+    setChannel(active);
     setSending(true);
     try {
       const captchaToken = await requestCaptcha();
-      await startVerification(token, 'whatsapp', captchaToken);
+      await startVerification(token, active, captchaToken);
       setCooldown(COOLDOWN_SECONDS);
-      Alert.alert('Código enviado', 'Revisa tu WhatsApp. Vence en 10 minutos.');
+      Alert.alert(
+        'Código enviado',
+        active === 'email'
+          ? 'Revisa tu correo. Vence en 10 minutos.'
+          : 'Revisa tu WhatsApp. Vence en 10 minutos.',
+      );
     } catch (error) {
       Alert.alert(
         'No pudimos enviar el código',
@@ -123,7 +146,7 @@ export default function PasswordScreen() {
     }
     setChecking(true);
     try {
-      await checkVerification(token, 'whatsapp', code.trim());
+      await checkVerification(token, channel, code.trim());
       setStep('password');
     } catch (error) {
       if (error instanceof ApiError && error.status === 429) setCooldown(COOLDOWN_SECONDS);
@@ -190,13 +213,42 @@ export default function PasswordScreen() {
           keyboardShouldPersistTaps="handled">
           <SectionTitle
             title="Cambiar contraseña"
-            subtitle="Primero confirmamos tu teléfono con un código de WhatsApp."
+            subtitle="Primero confirmamos tu identidad con un código de verificación."
           />
 
           <Card style={styles.card}>
             {step === 'code' ? (
               <>
-                <Text style={styles.phone}>{phone ? `+${phone}` : 'Cargando…'}</Text>
+                <View style={styles.channels}>
+                  <Pressable
+                    style={[styles.channel, channel === 'email' && styles.channelActive]}
+                    disabled={!emailAvailable}
+                    onPress={() => void send('email')}>
+                    <Text
+                      style={[styles.channelText, channel === 'email' && styles.channelTextActive]}>
+                      Correo
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    style={[styles.channel, channel === 'whatsapp' && styles.channelActive]}
+                    disabled={!phoneAvailable}
+                    onPress={() => void send('whatsapp')}>
+                    <Text
+                      style={[
+                        styles.channelText,
+                        channel === 'whatsapp' && styles.channelTextActive,
+                      ]}>
+                      WhatsApp
+                    </Text>
+                  </Pressable>
+                </View>
+                <Text style={styles.phone}>
+                  {channel === 'email'
+                    ? session?.user.email ?? 'Cargando…'
+                    : phone
+                      ? `+${phone}`
+                      : 'Cargando…'}
+                </Text>
                 <Field
                   label="Código de 6 dígitos"
                   value={code}
@@ -278,7 +330,7 @@ export default function PasswordScreen() {
             )}
 
             <Text style={styles.hint}>
-              El código se envía siempre al número con el que te registraste.
+              El código se envía al correo o al número con el que te registraste.
             </Text>
           </Card>
         </ScrollView>
@@ -291,6 +343,18 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
   card: { gap: 2 },
+  channels: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.sm },
+  channel: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+  },
+  channelActive: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+  channelText: { fontSize: 13, fontWeight: '700', color: colors.textMuted },
+  channelTextActive: { color: colors.primary },
   phone: {
     fontSize: 22,
     fontWeight: '700',
