@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { Home, Package, ShoppingBag, Truck, UserRound } from 'lucide-react-native';
+import { Home, Package, ShoppingBag, ShoppingCart, Truck, UserRound } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAutoSync } from '@/lib/sync';
 import { colors } from '@/theme';
@@ -38,6 +38,13 @@ export default function TabsLayout() {
         options={{
           title: 'Pedidos',
           tabBarIcon: ({ color, size }) => <ShoppingBag color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
+        name="sell"
+        options={{
+          title: 'Vender',
+          tabBarIcon: ({ color, size }) => <ShoppingCart color={color} size={size} />,
         }}
       />
       <Tabs.Screen

@@ -131,13 +131,17 @@ export type Order = {
   deliveries?: Delivery[];
   cancelledAt?: string;
   paymentMode: 'now' | 'later';
-  method: 'cash' | 'transfer';
+  method: 'cash' | 'transfer' | 'debit';
   dueDate: string;
   paidAt?: string;
-  paymentMethod?: 'cash' | 'transfer';
+  paymentMethod?: 'cash' | 'transfer' | 'debit';
   paymentReference?: string;
   dueHistory: { from: string; to: string; at: string }[];
   refunds?: Refund[];
+  sellerId?: string;
+  sellerName?: string;
+  cashReceived?: number;
+  change?: number;
 };
 
 export type Supply = {
@@ -192,6 +196,10 @@ export type Shop = {
 };
 
 export type Command = { id: string; kind: string; payload: Record<string, unknown> };
+
+/** Cliente anónimo que usa el modo "Vender" para las ventas de feria. */
+export const FERIA_CLIENT_ID = 'cliente-feria';
+export const FERIA_CLIENT_NAME = 'Cliente de feria';
 
 export class BusinessError extends Error {}
 
@@ -1013,6 +1021,100 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
       break;
     }
 
+    case 'sale.create': {
+      if (!Array.isArray(p.lines) || !p.lines.length || p.lines.length > 100) {
+        return fail('Agrega al menos un producto.');
+      }
+      if (p.method !== 'cash' && p.method !== 'transfer' && p.method !== 'debit') {
+        return fail('Selecciona el método de pago.');
+      }
+      // Venta de feria: cliente anónimo reutilizable por tienda.
+      let client = shop.clients.find((item) => item.id === FERIA_CLIENT_ID);
+      if (!client) {
+        client = {
+          id: FERIA_CLIENT_ID,
+          name: FERIA_CLIENT_NAME,
+          phone: '',
+          notes: '',
+          createdAt: at,
+        };
+        shop.clients.push(client);
+      }
+      const number = Math.max(0, ...shop.orders.map((item) => item.number)) + 1;
+      const orderId = crypto.randomUUID();
+      const seen = new Set<string>();
+      const lines: Line[] = p.lines.map((raw: unknown) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fail('Producto inválido.');
+        const item = raw as Record<string, unknown>;
+        const variant = findVariant(item.variantId);
+        if (seen.has(variant.id)) {
+          return fail('Agrupa las unidades de un mismo producto en una sola línea.');
+        }
+        seen.add(variant.id);
+        const quantity = num(item.quantity, 'Cantidad', 1, 10000);
+        const unitPrice = optionalNum(item.unitPrice, 'Precio', 1);
+        const price = unitPrice ?? variant.price;
+        variant.stock -= quantity;
+        addMove(variant.id, -quantity, `Venta #${number}`, orderId);
+        return {
+          variantId: variant.id,
+          name: variant.name,
+          size: variant.size,
+          color: variant.color,
+          attributes: attributesOf(variant),
+          sku: variant.sku,
+          unit: variant.unit,
+          price,
+          quantity,
+          reserved: 0,
+          delivered: quantity,
+        };
+      });
+      const total = num(
+        lines.reduce((sum, line) => sum + line.price * line.quantity, 0),
+        'Total',
+        1,
+      );
+      let cashReceived: number | undefined;
+      let change: number | undefined;
+      if (p.method === 'cash') {
+        cashReceived = optionalNum(p.amountReceived, 'Recibido', 0) ?? total;
+        if (cashReceived < total) return fail('El monto recibido es menor que el total.');
+        change = cashReceived - total;
+      }
+      const order: Order = {
+        id: orderId,
+        number,
+        clientId: client.id,
+        lines,
+        total,
+        notes: str(p.notes ?? '', 'Notas', false, 1000),
+        createdAt: at,
+        status: 'delivered',
+        deliveredAt: at,
+        deliveries: [
+          {
+            id: crypto.randomUUID(),
+            at,
+            lines: lines.map((line) => ({ variantId: line.variantId, quantity: line.quantity })),
+          },
+        ],
+        paymentMode: 'now',
+        method: p.method,
+        dueDate: today(new Date(at)),
+        paidAt: at,
+        paymentMethod: p.method,
+        dueHistory: [],
+        refunds: [],
+        ...(typeof p.sellerId === 'string' && p.sellerId.trim() ? { sellerId: str(p.sellerId, 'Vendedor', true, 100) } : {}),
+        ...(typeof p.sellerName === 'string' && p.sellerName.trim() ? { sellerName: str(p.sellerName, 'Vendedor', false, 100) } : {}),
+        ...(cashReceived !== undefined ? { cashReceived } : {}),
+        ...(change !== undefined ? { change } : {}),
+      };
+      shop.orders.push(order);
+      break;
+    }
+
     case 'order.create': {
       const client = shop.clients.find((item) => item.id === p.clientId) ??
         fail('Selecciona un cliente.');
@@ -1045,8 +1147,8 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
       if (p.paymentMode !== 'now' && p.paymentMode !== 'later') {
         return fail('Selecciona cuándo se pagará.');
       }
-      if (p.method !== 'cash' && p.method !== 'transfer') {
-        return fail('Selecciona efectivo o transferencia.');
+      if (p.method !== 'cash' && p.method !== 'transfer' && p.method !== 'debit') {
+        return fail('Selecciona efectivo, tarjeta o transferencia.');
       }
       const dueDate = p.paymentMode === 'now' ? today(new Date(at)) : date(p.dueDate);
       if (p.paymentMode === 'later' && dueDate < today(new Date(at))) {
@@ -1149,7 +1251,7 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
       if (order.status === 'cancelled' || order.paidAt) {
         return fail('El pedido está cancelado o ya tiene un pago registrado.');
       }
-      if (p.method !== 'cash' && p.method !== 'transfer') {
+      if (p.method !== 'cash' && p.method !== 'transfer' && p.method !== 'debit') {
         return fail('Selecciona el método de pago.');
       }
       order.paidAt = at;
