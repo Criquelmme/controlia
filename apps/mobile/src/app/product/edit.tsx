@@ -311,7 +311,7 @@ export default function ProductEditScreen() {
       ? `\n\nTexto leído: ${result.visibleText.slice(0, 200)}`
       : '';
     const price = fields.suggestedPrice
-      ? `\n\nPrecio visible: ${money(fields.suggestedPrice)}. Ingrésalo como precio de venta si corresponde.`
+      ? `\n\nPrecio de venta (abajo en la etiqueta): ${money(fields.suggestedPrice)}. Se dejará como precio de venta.`
       : '';
     Alert.alert(
       '¿Es este producto?',
@@ -364,12 +364,11 @@ export default function ProductEditScreen() {
           current.purchasePrice,
           fields.purchasePrice ? String(fields.purchasePrice) : undefined,
         ),
-        salePriceInput:
-          current.priceInput === 'direct' &&
-          !current.salePriceInput.trim() &&
-          fields.suggestedPrice
-            ? String(fields.suggestedPrice)
-            : current.salePriceInput,
+        // El precio de la etiqueta (abajo) es el precio de VENTA: lo dejamos
+        // como precio directo para que quede listo al guardar.
+        ...(fields.suggestedPrice && !current.salePriceInput.trim()
+          ? { priceInput: 'direct' as const, salePriceInput: String(fields.suggestedPrice) }
+          : {}),
         categoryId: current.categoryId || category?.id || '',
         attributes,
       };

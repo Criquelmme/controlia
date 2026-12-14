@@ -101,13 +101,13 @@ const SCAN_FIELDS: Record<ScanKind, string> = {
     "notes": "otro dato útil visible"
   }`,
   product: `"fields": {
-    "name": "nombre del producto como se registraría (puede incluir marca y contenido)",
+    "name": "nombre del producto: el texto principal que sale en la parte SUPERIOR de la etiqueta",
     "category": "categoría genérica del producto (ej. bebidas, ropa, aseo)",
     "sku": "SKU o código interno si aparece",
     "barcode": "código de barras o EAN si aparece",
     "unit": "unit | kg | l | m según la forma de venta",
     "purchasePrice": "costo de compra solo si está claramente indicado como costo",
-    "suggestedPrice": "precio de venta visible en la etiqueta o góndola (CLP, sin puntos)",
+    "suggestedPrice": "precio de VENTA: el precio que aparece en la parte INFERIOR de la etiqueta (CLP, sin puntos)",
     "attributes": [{ "name": "talla|color|sabor|contenido|marca", "value": "valor" }]
   }`,
 };
