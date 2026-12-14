@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { ChevronRight, KeyRound, Package, RotateCcw, Sparkles, Store, Tags, UserPlus, Users } from 'lucide-react-native';
+import { ChevronRight, KeyRound, Package, RotateCcw, Settings, Sparkles, Store, Tags, UserPlus, Users } from 'lucide-react-native';
 import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -74,6 +74,12 @@ export default function MoreScreen() {
         <SectionTitle title="Más" subtitle="Cuenta, configuración y estado de la app." />
 
         <Card style={styles.menu}>
+          <Pressable style={styles.menuRow} onPress={() => router.push('/settings')}>
+            <Settings size={18} color={colors.primary} />
+            <Text style={styles.menuLabel}>Configuración</Text>
+            <ChevronRight size={16} color={colors.textMuted} />
+          </Pressable>
+          <View style={styles.divider} />
           <Pressable style={styles.menuRow} onPress={() => router.push('/assistant')}>
             <Sparkles size={18} color={colors.primary} />
             <Text style={styles.menuLabel}>Asistente con IA</Text>

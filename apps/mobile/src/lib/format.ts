@@ -1,8 +1,14 @@
-export const money = (value: number) =>
+let activeCurrency = 'CLP';
+
+/** La app sincroniza este valor con la moneda configurada de la tienda. */
+export function setMoneyCurrency(currency: string): void {
+  activeCurrency = currency;
+}
+
+export const money = (value: number, currency = activeCurrency) =>
   new Intl.NumberFormat('es-CL', {
     style: 'currency',
-    currency: 'CLP',
-    maximumFractionDigits: 0,
+    currency,
   }).format(value);
 
 export const formatDate = (value?: string) =>

@@ -1,14 +1,16 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 import {
   activeOwnerId,
   getEntitlement,
+  getShop,
   syncShop,
   uploadPhoto,
   type ShopResponse,
 } from './api';
 import { listUnsyncedPhotos, markPhotoSynced } from './local-shop';
+import { setMoneyCurrency } from './format';
 import { useAuth } from './auth';
 
 let cache: { token: string; at: number; active: boolean } | null = null;
@@ -29,6 +31,26 @@ export async function hasEntitlement(token: string): Promise<boolean> {
 
 export function invalidateEntitlement(): void {
   cache = null;
+}
+
+/**
+ * Sincroniza la moneda global de `money()` con la configurada en la tienda.
+ * Comparte caché con el resto de pantallas (mismo `queryKey`).
+ */
+export function useCurrencySync(): void {
+  const { session } = useAuth();
+  const token = session?.access_token ?? '';
+  const userId = session?.user.id;
+  const { data } = useQuery({
+    queryKey: ['shop', userId],
+    queryFn: () => getShop(token),
+    enabled: Boolean(token),
+  });
+
+  const currency = data?.shop?.settings?.currency ?? 'CLP';
+  useEffect(() => {
+    setMoneyCurrency(currency);
+  }, [currency]);
 }
 
 /**

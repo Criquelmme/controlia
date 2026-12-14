@@ -58,13 +58,46 @@ export type Store = {
   createdAt: string;
 };
 
+export type CurrencyCode =
+  | 'CLP'
+  | 'ARS'
+  | 'BOB'
+  | 'BRL'
+  | 'COP'
+  | 'CRC'
+  | 'MXN'
+  | 'PEN'
+  | 'PYG'
+  | 'USD'
+  | 'UYU'
+  | 'VES';
+
+export const CURRENCIES: { code: CurrencyCode; label: string }[] = [
+  { code: 'CLP', label: 'Peso chileno (CLP)' },
+  { code: 'ARS', label: 'Peso argentino (ARS)' },
+  { code: 'BOB', label: 'Boliviano (BOB)' },
+  { code: 'BRL', label: 'Real brasileño (BRL)' },
+  { code: 'COP', label: 'Peso colombiano (COP)' },
+  { code: 'CRC', label: 'Colón costarricense (CRC)' },
+  { code: 'MXN', label: 'Peso mexicano (MXN)' },
+  { code: 'PEN', label: 'Sol peruano (PEN)' },
+  { code: 'PYG', label: 'Guaraní (PYG)' },
+  { code: 'USD', label: 'Dólar estadounidense (USD)' },
+  { code: 'UYU', label: 'Peso uruguayo (UYU)' },
+  { code: 'VES', label: 'Bolívar (VES)' },
+];
+
+export function isCurrencyCode(value: unknown): value is CurrencyCode {
+  return typeof value === 'string' && CURRENCIES.some((item) => item.code === value);
+}
+
 export type Settings = {
   businessName: string;
   taxId: string;
   phone: string;
   email: string;
   address: string;
-  currency: 'CLP';
+  currency: CurrencyCode;
   timezone: 'America/Santiago';
 };
 
@@ -765,6 +798,19 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
   };
 
   switch (cmd.kind) {
+    case 'settings.save': {
+      if (p.currency !== undefined) {
+        if (!isCurrencyCode(p.currency)) {
+          return fail('Moneda: selecciona una moneda válida.');
+        }
+        shop.settings.currency = p.currency;
+      }
+      if (p.businessName !== undefined) {
+        shop.settings.businessName = str(p.businessName, 'Nombre del negocio', true, 100);
+      }
+      break;
+    }
+
     case 'client.save': {
       const existing = p.clientId
         ? shop.clients.find((client) => client.id === p.clientId) ??
