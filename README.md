@@ -144,6 +144,9 @@ docker compose up --build
 La imagen compila `packages/domain` + `apps/api`, corre como usuario no root y expone `:3001`.
 En este entorno Docker no está instalado, así que la imagen aún no se probó localmente.
 
+Despliegue a producción (API en **Fly.io** + app con **EAS Build**): [`docs/DEPLOY.md`](docs/DEPLOY.md).
+Configuración de Fly en [`fly.toml`](fly.toml).
+
 ## Calidad
 
 ```bash
