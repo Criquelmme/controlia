@@ -94,7 +94,9 @@ async function requestOnce<T>(
       ...init,
       headers: {
         Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
+        // Solo JSON cuando hay body: un POST sin body (p. ej. /shop/reset)
+        // no debe llevar Content-Type, o Fastify responde 400.
+        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
         ...(init.headers ?? {}),
       },
       signal: controller.signal,
