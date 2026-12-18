@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { MapPin, Phone, Plus, Truck } from 'lucide-react-native';
+import { MapPin, ChevronLeft, Phone, Plus, Truck } from 'lucide-react-native';
 import {
   Pressable,
   ScrollView,
@@ -32,6 +32,10 @@ export default function SuppliersScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
+        <Pressable style={styles.back} onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Volver">
+          <ChevronLeft size={18} color={colors.primary} />
+          <Text style={styles.backText}>Volver</Text>
+        </Pressable>
         <SectionTitle
           title="Proveedores"
           subtitle="Contacto, productos que suministra y ubicación en el mapa."
@@ -40,6 +44,11 @@ export default function SuppliersScreen() {
         <Button
           label="Nuevo proveedor"
           onPress={() => router.push('/supplier/edit')}
+        />
+        <Button
+          label="Ideas de compra"
+          variant="secondary"
+          onPress={() => router.push('/purchase-ideas')}
         />
 
         {query.isLoading && !shop ? (
@@ -148,6 +157,8 @@ export default function SuppliersScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
+  back: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4 },
+  backText: { color: colors.primary, fontWeight: '600', fontSize: 14 },
   list: { gap: spacing.sm },
   card: { gap: spacing.md },
   inactive: { opacity: 0.6 },

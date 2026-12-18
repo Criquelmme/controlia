@@ -1,8 +1,13 @@
-import { variantLabel, type Shop } from '@controlia/domain';
+import {
+  cashSessionSummary,
+  openCashSession,
+  variantLabel,
+  type Shop,
+} from '@controlia/domain';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import { useRouter } from 'expo-router';
-import { Calculator, Minus, Plus, Trash2 } from 'lucide-react-native';
+import { Calculator, ChevronLeft, Minus, Plus, Trash2 } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import {
   Alert,
@@ -19,7 +24,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, EmptyState, SectionTitle } from '@/components/ui';
 import { getShop, sendCommand, type ShopResponse } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { money } from '@/lib/format';
+import { formatDateTime, money } from '@/lib/format';
 import { colors, radius, spacing } from '@/theme';
 
 type Method = 'cash' | 'debit' | 'transfer';
@@ -50,6 +55,9 @@ export default function SellScreen() {
   });
 
   const shop: Shop | undefined = query.data?.shop;
+  const openSession = shop ? openCashSession(shop) : undefined;
+  const currentSummary =
+    shop && openSession ? cashSessionSummary(shop, openSession) : null;
 
   const variants = useMemo(() => {
     const list = (shop?.variants ?? []).filter((variant) => variant.active);
@@ -125,6 +133,10 @@ export default function SellScreen() {
       Alert.alert('Carrito vacío', 'Agrega al menos un producto para cobrar.');
       return;
     }
+    if (!openSession) {
+      Alert.alert('Caja cerrada', 'Abre la caja antes de vender.');
+      return;
+    }
     if (method === 'cash' && receivedValue < total) {
       Alert.alert('Monto insuficiente', 'El monto recibido es menor que el total.');
       return;
@@ -171,7 +183,17 @@ export default function SellScreen() {
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.header}>
-          <SectionTitle title="Vender" subtitle="Toca un producto para agregarlo." />
+          <Pressable
+            style={styles.back}
+            onPress={() => router.back()}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Volver">
+            <ChevronLeft size={18} color={colors.primary} />
+          </Pressable>
+          <View style={{ flex: 1 }}>
+            <SectionTitle title="Vender" subtitle="Toca un producto para agregarlo." />
+          </View>
           <Pressable
             style={styles.cashButton}
             accessibilityRole="button"
@@ -183,6 +205,40 @@ export default function SellScreen() {
         </View>
 
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          {shop ? (
+            openSession ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Caja abierta, ver caja"
+                onPress={() => router.push('/cash')}
+                style={[styles.sessionBanner, styles.sessionOpen]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.sessionOpenTitle}>Caja abierta</Text>
+                  <Text style={styles.sessionMeta}>
+                    Desde {formatDateTime(openSession.openedAt)} ·{' '}
+                    {currentSummary?.count ?? 0} ventas ·{' '}
+                    {money(currentSummary?.total ?? 0)}
+                  </Text>
+                </View>
+                <Text style={styles.sessionLink}>Ver caja</Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Caja cerrada, abrir caja"
+                onPress={() => router.push('/cash/open')}
+                style={[styles.sessionBanner, styles.sessionClosed]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.sessionClosedTitle}>Caja cerrada</Text>
+                  <Text style={styles.sessionMeta}>
+                    Abre una caja para empezar a vender.
+                  </Text>
+                </View>
+                <Text style={styles.sessionClosedLink}>Abrir caja</Text>
+              </Pressable>
+            )
+          ) : null}
+
           <TextInput
             style={styles.search}
             value={search}
@@ -194,7 +250,7 @@ export default function SellScreen() {
           {!variants.length ? (
             <EmptyState
               title="Sin productos"
-              text="Crea productos en la pestaña Productos para venderlos aquí."
+              text="Crea productos en el Catálogo para venderlos aquí."
             />
           ) : (
             <View style={styles.grid}>
@@ -299,9 +355,15 @@ export default function SellScreen() {
           ) : null}
 
           <Button
-            label={busy ? 'Cobrando…' : `Cobrar ${money(total)}`}
+            label={
+              busy
+                ? 'Cobrando…'
+                : !openSession
+                  ? 'Abre la caja para cobrar'
+                  : `Cobrar ${money(total)}`
+            }
             loading={busy}
-            disabled={!lines.length || busy}
+            disabled={!lines.length || busy || !openSession}
             onPress={() => void charge()}
           />
         </View>
@@ -320,6 +382,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
   },
+  back: { paddingVertical: 6, paddingRight: 8 },
   cashButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -330,6 +393,22 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primarySoft,
   },
   cashButtonText: { fontSize: 13, fontWeight: '700', color: colors.primary },
+  sessionBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  sessionOpen: { backgroundColor: colors.greenSoft, borderColor: colors.green },
+  sessionClosed: { backgroundColor: colors.amberSoft, borderColor: colors.amber },
+  sessionOpenTitle: { fontSize: 13, fontWeight: '700', color: colors.green },
+  sessionClosedTitle: { fontSize: 13, fontWeight: '700', color: colors.amber },
+  sessionMeta: { fontSize: 11, color: colors.textMuted, marginTop: 1 },
+  sessionLink: { fontSize: 12, fontWeight: '700', color: colors.green },
+  sessionClosedLink: { fontSize: 12, fontWeight: '700', color: colors.amber },
   content: { padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.md },
   search: {
     minHeight: 46,

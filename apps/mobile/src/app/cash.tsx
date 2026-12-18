@@ -1,7 +1,9 @@
 import {
   cashCategoryLabel,
+  cashSessionSummary,
   cashSummary,
-  today,
+  openCashSession,
+  salesLedgerForSession,
   type CashMovement,
   type Shop,
 } from '@controlia/domain';
@@ -17,10 +19,10 @@ import {
 import { useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Card, EmptyState, SectionTitle, Segmented } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, SectionTitle, Segmented } from '@/components/ui';
 import { getShop, sendCommand, type ShopResponse } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { formatDateTime, money } from '@/lib/format';
+import { formatDateTime, money, paymentMethodLabel } from '@/lib/format';
 import { colors, radius, spacing } from '@/theme';
 
 const METHODS = [
@@ -88,23 +90,23 @@ export default function CashScreen() {
     );
   }
 
-  const { totals, count, sales } = useMemo(() => {
-    const key = today(new Date());
-    const delivered = (shop?.orders ?? []).filter(
-      (order) => order.deliveredAt?.startsWith(key) && order.paidAt,
-    );
-    const totals: Record<string, number> = { cash: 0, debit: 0, transfer: 0 };
-    for (const order of delivered) {
-      const method = order.paymentMethod ?? 'cash';
-      totals[method] = (totals[method] ?? 0) + order.total;
-    }
-    const grandTotal = delivered.reduce((sum, order) => sum + order.total, 0);
+  const openSession = shop ? openCashSession(shop) : undefined;
+
+  const current = useMemo(() => {
+    if (!shop || !openSession) return null;
+    const day = cashSessionSummary(shop, openSession);
     return {
-      totals,
-      count: delivered.length,
-      sales: delivered.slice().reverse(),
+      ...day,
+      orders: day.orders
+        .slice()
+        .sort((a, b) => (b.paidAt ?? '').localeCompare(a.paidAt ?? '')),
     };
-  }, [shop]);
+  }, [shop, openSession]);
+
+  const currentLedger = useMemo(
+    () => (shop && openSession ? salesLedgerForSession(shop, openSession.id) : []),
+    [shop, openSession],
+  );
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -116,21 +118,158 @@ export default function CashScreen() {
           accessibilityLabel="Volver">
           <ChevronLeft size={22} color={colors.text} />
         </Pressable>
-        <Text style={styles.headerTitle}>Caja chica</Text>
+        <Text style={styles.headerTitle}>Caja del negocio</Text>
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
+        <Card style={[styles.sessionCard, openSession ? styles.sessionCardOpen : styles.sessionCardClosed]}>
+          <View style={styles.sessionHeader}>
+            <Badge
+              label={openSession ? 'Caja abierta' : 'Caja cerrada'}
+              tone={openSession ? 'green' : 'neutral'}
+            />
+            {openSession ? (
+              <Text style={styles.sessionSince}>
+                Desde {formatDateTime(openSession.openedAt)}
+              </Text>
+            ) : null}
+          </View>
+
+          {openSession && current ? (
+            <>
+              <Text style={styles.sessionAmount}>{money(current.total)}</Text>
+              <Text style={styles.sessionMeta}>
+                {current.count} {current.count === 1 ? 'venta' : 'ventas'} en esta caja ·
+                efectivo esperado {money(current.expectedCash)}
+              </Text>
+              <Button
+                label="Cerrar caja"
+                variant="secondary"
+                onPress={() => router.push('/cash/close')}
+              />
+            </>
+          ) : (
+            <>
+              <Text style={styles.sessionHint}>
+                Abre una caja para empezar el día de ventas. Puedes cerrarla después de
+                medianoche.
+              </Text>
+              <Button label="Abrir caja" onPress={() => router.push('/cash/open')} />
+            </>
+          )}
+        </Card>
+
+        <SectionTitle
+          title="Ventas de esta caja"
+          subtitle={
+            openSession
+              ? 'Todas las ventas y cobros mientras la caja esté abierta.'
+              : 'Abre una caja para registrar ventas.'
+          }
+        />
+
+        {openSession && current ? (
+          <>
+            <Card style={styles.totalCard}>
+              <Text style={styles.totalLabel}>Total vendido en esta caja</Text>
+              <Text style={styles.totalValue}>{money(current.total)}</Text>
+              {current.refunds > 0 ? (
+                <Text style={styles.refundNote}>
+                  Devoluciones descontadas: -{money(current.refunds)}
+                </Text>
+              ) : null}
+            </Card>
+
+            <View style={styles.methodRow}>
+              {METHODS.map((method) => (
+                <Card key={method.id} style={styles.methodCard}>
+                  <Text style={styles.methodLabel}>{method.label}</Text>
+                  <Text style={styles.methodValue}>
+                    {money(current.byMethod[method.id] ?? 0)}
+                  </Text>
+                </Card>
+              ))}
+            </View>
+
+            {currentLedger.length ? (
+              <Card style={styles.listCard}>
+                <Text style={styles.listTitle}>Bitácora de ventas y devoluciones</Text>
+                {currentLedger.map((entry) => {
+                  const order = entry.order;
+                  if (entry.type === 'refund' && entry.refund) {
+                    const refund = entry.refund;
+                    return (
+                      <Pressable
+                        key={entry.key}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Devolución venta #${order.number}, -${money(refund.amount)}`}
+                        onPress={() => router.push(`/order/${order.id}`)}
+                        style={styles.saleRow}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.saleNumber, styles.refundText]}>
+                            Devolución · Venta #{order.number}
+                          </Text>
+                          <Text style={styles.saleMeta}>
+                            {formatDateTime(refund.at)} · {paymentMethodLabel(refund.method)}
+                            {refund.reason ? ` · ${refund.reason}` : ''}
+                          </Text>
+                        </View>
+                        <Text style={[styles.saleTotal, styles.refundText]}>
+                          -{money(refund.amount)}
+                        </Text>
+                      </Pressable>
+                    );
+                  }
+                  return (
+                    <Pressable
+                      key={entry.key}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Venta #${order.number}, ${money(order.total)}`}
+                      onPress={() => router.push(`/order/${order.id}`)}
+                      style={styles.saleRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.saleNumber}>Venta #{order.number}</Text>
+                        <Text style={styles.saleMeta}>
+                          {formatDateTime(order.paidAt ?? order.deliveredAt)} ·{' '}
+                          {paymentMethodLabel(order.paymentMethod)}
+                        </Text>
+                      </View>
+                      <Text style={styles.saleTotal}>{money(order.total)}</Text>
+                    </Pressable>
+                  );
+                })}
+              </Card>
+            ) : (
+              <EmptyState
+                title="Sin ventas en esta caja"
+                text="Cuando registres una venta desde Vender, aparecerá acá."
+              />
+            )}
+          </>
+        ) : null}
+
+        <Button
+          label="Ver ventas por día"
+          variant="secondary"
+          onPress={() => router.push('/sales')}
+        />
+
+        <SectionTitle
+          title="Caja general"
+          subtitle="Entradas y salidas manuales del negocio. No incluye ventas."
+        />
+
         <Card style={styles.balanceCard}>
-          <Text style={styles.balanceLabel}>Saldo de caja chica</Text>
+          <Text style={styles.balanceLabel}>Saldo de caja</Text>
           <Text style={[styles.balanceValue, summary.balance < 0 && styles.balanceNegative]}>
             {money(summary.balance)}
           </Text>
           <View style={styles.totalsRow}>
-            <Text style={styles.totalIn}>Ingresos {money(summary.income)}</Text>
-            <Text style={styles.totalOut}>Egresos {money(summary.expense)}</Text>
+            <Text style={styles.totalIn}>Entradas {money(summary.income)}</Text>
+            <Text style={styles.totalOut}>Salidas {money(summary.expense)}</Text>
           </View>
           {summary.balance < 0 ? (
-            <Text style={styles.negativeHint}>Saldo negativo: los egresos superan los ingresos.</Text>
+            <Text style={styles.negativeHint}>Saldo negativo: las salidas superan las entradas.</Text>
           ) : null}
         </Card>
 
@@ -140,22 +279,22 @@ export default function CashScreen() {
             accessibilityRole="button"
             onPress={() => router.push('/cash/move?type=in')}>
             <ArrowDownLeft size={18} color={colors.green} />
-            <Text style={[styles.actionText, { color: colors.green }]}>Ingreso</Text>
+            <Text style={[styles.actionText, { color: colors.green }]}>Entrada</Text>
           </Pressable>
           <Pressable
             style={[styles.actionButton, styles.actionOut]}
             accessibilityRole="button"
             onPress={() => router.push('/cash/move?type=out')}>
             <ArrowUpRight size={18} color={colors.red} />
-            <Text style={[styles.actionText, { color: colors.red }]}>Egreso</Text>
+            <Text style={[styles.actionText, { color: colors.red }]}>Salida</Text>
           </Pressable>
         </View>
 
         <Segmented
           options={[
             { value: 'all', label: 'Todos' },
-            { value: 'in', label: 'Ingresos' },
-            { value: 'out', label: 'Egresos' },
+            { value: 'in', label: 'Entradas' },
+            { value: 'out', label: 'Salidas' },
           ]}
           value={filter}
           onChange={setFilter}
@@ -189,6 +328,7 @@ export default function CashScreen() {
                     </Text>
                     <Text style={styles.movementMeta} numberOfLines={2}>
                       {formatDateTime(movement.at)}
+                      {movement.cashSessionId ? ' · En caja' : ''}
                       {movement.note ? ` · ${movement.note}` : ''}
                     </Text>
                   </View>
@@ -217,52 +357,7 @@ export default function CashScreen() {
         ) : (
           <EmptyState
             title={filter === 'all' ? 'Sin movimientos' : 'Sin movimientos en este filtro'}
-            text="Registra el fondo inicial, compras de insumos o gastos extra con los botones de arriba."
-          />
-        )}
-
-        <SectionTitle
-          title={`Ventas de hoy (${count})`}
-          subtitle="Resumen informativo del día. No afecta el saldo de la caja chica."
-        />
-
-        <Card style={styles.totalCard}>
-          <Text style={styles.totalLabel}>Total vendido hoy</Text>
-          <Text style={styles.totalValue}>
-            {money(totals.cash + totals.debit + totals.transfer)}
-          </Text>
-        </Card>
-
-        <View style={styles.methodRow}>
-          {METHODS.map((method) => (
-            <Card key={method.id} style={styles.methodCard}>
-              <Text style={styles.methodLabel}>{method.label}</Text>
-              <Text style={styles.methodValue}>{money(totals[method.id] ?? 0)}</Text>
-            </Card>
-          ))}
-        </View>
-
-        {sales.length ? (
-          <Card style={styles.listCard}>
-            <Text style={styles.listTitle}>Últimas ventas</Text>
-            {sales.slice(0, 20).map((order) => (
-              <View key={order.id} style={styles.saleRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.saleNumber}>Venta #{order.number}</Text>
-                  <Text style={styles.saleMeta}>
-                    {formatDateTime(order.deliveredAt)} ·{' '}
-                    {METHODS.find((m) => m.id === (order.paymentMethod ?? 'cash'))?.label ??
-                      order.paymentMethod}
-                  </Text>
-                </View>
-                <Text style={styles.saleTotal}>{money(order.total)}</Text>
-              </View>
-            ))}
-          </Card>
-        ) : (
-          <EmptyState
-            title="Sin ventas hoy"
-            text="Cuando registres una venta desde Vender, aparecerá acá."
+            text="Registra un aporte al negocio, una compra de insumos o un gasto con los botones de arriba."
           />
         )}
       </ScrollView>
@@ -281,6 +376,19 @@ const styles = StyleSheet.create({
   },
   headerTitle: { fontSize: 16, fontWeight: '700', color: colors.text },
   content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
+  sessionCard: { gap: spacing.sm },
+  sessionCardOpen: { borderColor: colors.green, backgroundColor: colors.greenSoft },
+  sessionCardClosed: { borderColor: colors.border },
+  sessionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  sessionSince: { fontSize: 12, color: colors.textMuted, fontWeight: '600' },
+  sessionAmount: { fontSize: 30, fontWeight: '800', color: colors.text, letterSpacing: -0.6 },
+  sessionMeta: { fontSize: 12, color: colors.textMuted, lineHeight: 18 },
+  sessionHint: { fontSize: 13, color: colors.textMuted, lineHeight: 19 },
   balanceCard: { alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.xl },
   balanceLabel: { fontSize: 13, color: colors.textMuted },
   balanceValue: { fontSize: 34, fontWeight: '800', color: colors.primary },
@@ -306,6 +414,7 @@ const styles = StyleSheet.create({
   totalCard: { gap: 2, alignItems: 'center' },
   totalLabel: { fontSize: 13, color: colors.textMuted },
   totalValue: { fontSize: 32, fontWeight: '800', color: colors.primary },
+  refundNote: { fontSize: 12, color: colors.amber, fontWeight: '600' },
   methodRow: { flexDirection: 'row', gap: spacing.sm },
   methodCard: { flex: 1, gap: 2 },
   methodLabel: { fontSize: 12, color: colors.textMuted, fontWeight: '600' },
@@ -346,4 +455,5 @@ const styles = StyleSheet.create({
   saleNumber: { fontSize: 14, fontWeight: '600', color: colors.text },
   saleMeta: { fontSize: 12, color: colors.textMuted },
   saleTotal: { fontSize: 14, fontWeight: '700', color: colors.text },
+  refundText: { color: colors.red },
 });

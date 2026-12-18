@@ -417,6 +417,12 @@ export type AssistantResponse = {
   usage: unknown;
 };
 
+// La API encadena hasta 6 llamadas al proveedor con un presupuesto total de
+// 120 s; el cliente espera un poco más para recibir el error real del servidor.
+const ASSISTANT_CHAT_TIMEOUT_MS = 135_000;
+// La API prueba /models (15 s) y, si responde 404, /chat/completions (20 s).
+const ASSISTANT_TEST_TIMEOUT_MS = 45_000;
+
 export function assistantChat(
   token: string,
   key: string,
@@ -424,11 +430,16 @@ export function assistantChat(
   model: string,
   messages: AssistantMessage[],
 ): Promise<AssistantResponse> {
-  return request<AssistantResponse>('/assistant/chat', token, {
-    method: 'POST',
-    headers: { 'X-LLM-Key': key },
-    body: JSON.stringify({ provider, model, messages }),
-  });
+  return request<AssistantResponse>(
+    '/assistant/chat',
+    token,
+    {
+      method: 'POST',
+      headers: { 'X-LLM-Key': key },
+      body: JSON.stringify({ provider, model, messages }),
+    },
+    ASSISTANT_CHAT_TIMEOUT_MS,
+  );
 }
 
 export type ScanKind = 'supplier' | 'product';
@@ -468,11 +479,16 @@ export function assistantTest(
   provider: AssistantProvider,
   model: string,
 ): Promise<{ ok: boolean; models: string[] }> {
-  return request<{ ok: boolean; models: string[] }>('/assistant/test', token, {
-    method: 'POST',
-    headers: { 'X-LLM-Key': key },
-    body: JSON.stringify({ provider, model }),
-  });
+  return request<{ ok: boolean; models: string[] }>(
+    '/assistant/test',
+    token,
+    {
+      method: 'POST',
+      headers: { 'X-LLM-Key': key },
+      body: JSON.stringify({ provider, model }),
+    },
+    ASSISTANT_TEST_TIMEOUT_MS,
+  );
 }
 
 export { API_URL };

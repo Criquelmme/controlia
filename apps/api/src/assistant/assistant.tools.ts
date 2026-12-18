@@ -411,12 +411,14 @@ export function executeTool(
         (order) => order.status !== 'cancelled' && order.paidAt && inPeriod(order.paidAt),
       );
       const gross = paid.reduce((sum, order) => sum + order.total, 0);
-      const refunds = paid.reduce(
+      const refunds = shop.orders.reduce(
         (sum, order) =>
-          sum +
-          (order.refunds ?? [])
-            .filter((refund) => inPeriod(refund.at))
-            .reduce((total, refund) => total + refund.amount, 0),
+          order.status === 'cancelled'
+            ? sum
+            : sum +
+              (order.refunds ?? [])
+                .filter((refund) => inPeriod(refund.at))
+                .reduce((total, refund) => total + refund.amount, 0),
         0,
       );
       return {

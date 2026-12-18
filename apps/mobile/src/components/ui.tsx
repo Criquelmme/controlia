@@ -281,6 +281,27 @@ export function Metric({
   );
 }
 
+/** Filas de total para listas y tablas con montos de dinero. */
+export function ListTotal({
+  label,
+  value,
+  note,
+}: {
+  label: string;
+  value: string;
+  note?: string;
+}) {
+  return (
+    <Card style={styles.listTotal}>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.listTotalLabel}>{label}</Text>
+        {note ? <Text style={styles.listTotalNote}>{note}</Text> : null}
+      </View>
+      <Text style={styles.listTotalValue}>{value}</Text>
+    </Card>
+  );
+}
+
 export function EmptyState({
   title,
   text,
@@ -576,4 +597,19 @@ const styles = StyleSheet.create({
   },
   missingLabel: { fontSize: 11, fontWeight: '700', color: colors.textMuted },
   missingValue: { fontSize: 15, fontWeight: '600', color: colors.text },
+  listTotal: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primaryDark,
+  },
+  listTotalLabel: { fontSize: 13, fontWeight: '700', color: colors.text },
+  listTotalNote: { fontSize: 11, color: colors.textMuted, marginTop: 2 },
+  listTotalValue: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: colors.primary,
+    letterSpacing: -0.4,
+  },
 });

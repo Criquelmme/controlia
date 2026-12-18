@@ -30,3 +30,23 @@ export const formatDateTime = (value?: number | string) =>
         minute: '2-digit',
       }).format(new Date(value))
     : '';
+
+export const formatTime = (value?: number | string) =>
+  value
+    ? new Intl.DateTimeFormat('es-CL', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date(value))
+    : '';
+
+/** Fecha calendario (YYYY-MM-DD) en hora de Chile. */
+export const chileDayKey = (value: number | string | Date) =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Santiago',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(value));
+
+export const paymentMethodLabel = (method?: string) =>
+  method === 'debit' ? 'Débito' : method === 'transfer' ? 'Transferencia' : 'Efectivo';

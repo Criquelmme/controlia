@@ -1,4 +1,5 @@
 import {
+  isDirectSale,
   lineAttributes,
   outstanding,
   refunded,
@@ -103,6 +104,7 @@ export default function OrderDetailScreen() {
 
   const status = orderStatusInfo(order);
   const payment = paymentStatusInfo(order);
+  const directSale = isDirectSale(order);
   const pending = order.status === 'pending';
   const canPay = !order.paidAt && order.status !== 'cancelled';
   const canRefund =
@@ -129,17 +131,20 @@ export default function OrderDetailScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <Pressable style={styles.back} onPress={() => router.back()}>
           <ChevronLeft size={18} color={colors.primary} />
-          <Text style={styles.backText}>Pedidos</Text>
+          <Text style={styles.backText}>{directSale ? 'Volver' : 'Pedidos'}</Text>
         </Pressable>
 
         <View style={styles.header}>
           <Text style={styles.eyebrow}>
-            PEDIDO #{String(order.number).padStart(4, '0')}
+            {directSale ? 'VENTA' : 'PEDIDO'} #{String(order.number).padStart(4, '0')}
           </Text>
-          <Text style={styles.heading}>{client?.name ?? 'Cliente'}</Text>
+          <Text style={styles.heading}>
+            {directSale ? 'Venta directa' : (client?.name ?? 'Cliente')}
+          </Text>
           <Text style={styles.meta}>
-            Creado el {formatDate(order.createdAt)} · Vence{' '}
-            {formatDate(order.dueDate)}
+            {directSale
+              ? `Registrada el ${formatDate(order.paidAt ?? order.createdAt)}`
+              : `Creado el ${formatDate(order.createdAt)} · Vence ${formatDate(order.dueDate)}`}
           </Text>
         </View>
 

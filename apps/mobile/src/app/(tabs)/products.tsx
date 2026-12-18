@@ -27,12 +27,14 @@ import {
   Card,
   Chip,
   EmptyState,
+  ListTotal,
   SectionTitle,
   Segmented,
 } from '@/components/ui';
 import { getShop, sendCommand, type ShopResponse } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { money } from '@/lib/format';
+import { SellFab } from '@/components/SellFab';
 import { colors, radius, spacing } from '@/theme';
 
 type Tab = 'catalog' | 'pricing';
@@ -71,6 +73,12 @@ export default function ProductsScreen() {
   const selectedIds = variants
     .filter((variant) => selected[variant.id] && variant.purchasePrice !== undefined)
     .map((variant) => variant.id);
+
+  const inventoryUnits = variants.reduce((sum, variant) => sum + variant.stock, 0);
+  const inventoryValue = variants.reduce(
+    (sum, variant) => sum + variant.price * variant.stock,
+    0,
+  );
 
   const applyPrices = useMutation({
     mutationFn: () => {
@@ -138,8 +146,8 @@ export default function ProductsScreen() {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
         <SectionTitle
-          title="Productos"
-          subtitle="Catálogo, existencias y precios de venta."
+          title="Catálogo"
+          subtitle="Productos, existencias, precios y categorías."
         />
         <Segmented
           value={tab}
@@ -164,10 +172,32 @@ export default function ProductsScreen() {
               label="Nuevo producto"
               onPress={() => router.push('/product/edit')}
             />
+            <View style={styles.quickRow}>
+              <View style={styles.quickButton}>
+                <Button
+                  label="Categorías"
+                  variant="secondary"
+                  onPress={() => router.push('/category')}
+                />
+              </View>
+              <View style={styles.quickButton}>
+                <Button
+                  label="Ideas de compra"
+                  variant="secondary"
+                  onPress={() => router.push('/purchase-ideas')}
+                />
+              </View>
+            </View>
             {query.isLoading && !shop ? (
               <EmptyState title="Cargando inventario…" text="Un momento." />
             ) : variants.length ? (
-              <View style={styles.list}>
+              <>
+                <ListTotal
+                  label="Valor de inventario"
+                  value={money(inventoryValue)}
+                  note={`${inventoryUnits} ${inventoryUnits === 1 ? 'unidad' : 'unidades'} · a precio de venta`}
+                />
+                <View style={styles.list}>
                 {variants.map((variant) => {
                   const available = variant.stock - reserved(shop!, variant.id);
                   return (
@@ -210,7 +240,8 @@ export default function ProductsScreen() {
                     </Pressable>
                   );
                 })}
-              </View>
+                </View>
+              </>
             ) : (
               <EmptyState
                 title={shop?.variants.length ? 'Sin coincidencias' : 'Tu catálogo empieza aquí'}
@@ -253,6 +284,7 @@ export default function ProductsScreen() {
           />
         )}
       </ScrollView>
+      <SellFab />
     </SafeAreaView>
   );
 }
@@ -472,6 +504,8 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   list: { gap: spacing.sm },
+  quickRow: { flexDirection: 'row', gap: spacing.sm },
+  quickButton: { flex: 1 },
   card: { gap: spacing.md },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
   name: { fontSize: 16, fontWeight: '700', color: colors.text },

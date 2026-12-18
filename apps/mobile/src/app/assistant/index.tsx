@@ -150,12 +150,15 @@ export default function AssistantScreen() {
     setBusy(true);
     try {
       await syncBeforeAnswer();
+      // La API acepta como máximo 30 mensajes por consulta; el saludo inicial
+      // cuenta, así que enviamos solo los últimos 30 para no fallar tras
+      // varias preguntas en la misma conversación.
       const response = await assistantChat(
         token,
         config.key,
         config.provider,
         config.model,
-        history,
+        history.slice(-30),
       );
       setMessages([
         ...history,
