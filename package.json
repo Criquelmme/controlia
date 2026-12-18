@@ -15,6 +15,7 @@
     "typecheck": "npm run typecheck -w @controlia/domain && npm run typecheck -w @controlia/api && npm run typecheck -w @controlia/mobile",
     "dev:api": "npm run start:dev -w @controlia/api",
     "dev:mobile": "npm run start -w @controlia/mobile",
+    "dev:tunnel": "node scripts/dev-expo-tunnel.mjs",
     "api:build": "npm run build -w @controlia/api"
   },
   "devDependencies": {

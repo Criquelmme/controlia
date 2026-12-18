@@ -94,6 +94,8 @@ cp apps/mobile/.env.example apps/mobile/.env
 # EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY
 # EXPO_PUBLIC_API_URL (en dispositivo físico usa la IP LAN)
 npm run dev:mobile
+# O todo junto (API + túnel + Expo --tunnel) para acceder desde fuera de la red:
+npm run dev:tunnel
 ```
 
 Incluye:

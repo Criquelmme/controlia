@@ -106,6 +106,26 @@ npm run dev:mobile
 Luego escanea el QR con Expo Go. En Windows, acepta el permiso de firewall
 para Node en la red privada la primera vez.
 
+### Desde fuera de la red (túnel)
+
+Requisito: `cloudflared` instalado y en el `PATH`.
+
+```powershell
+npm run dev:tunnel
+```
+
+El script `scripts/dev-expo-tunnel.mjs`:
+
+1. Levanta la API en `http://127.0.0.1:3001` (la reutiliza si ya está corriendo).
+2. Abre un túnel de Cloudflare hacia la API y escribe su URL pública
+   (`https://<aleatorio>.trycloudflare.com/v1`) en `apps/mobile/.env.local`,
+   que tiene prioridad sobre `.env` y no se versiona.
+3. Arranca Expo con `--tunnel ngrok` (no requiere cuenta Expo); el QR del
+   túnel permite abrir la app con Expo Go desde cualquier red.
+
+Al salir con `Ctrl+C` se detienen la API, el túnel y Expo. Las URL de
+`trycloudflare.com` y del túnel de Expo son efímeras: cambian en cada ejecución.
+
 ## Verificación
 
 1. `GET http://localhost:3001/v1/health` → `{"status":"ok",...}`.
