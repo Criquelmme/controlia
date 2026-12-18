@@ -1,5 +1,17 @@
 import { z } from 'zod';
 
+/**
+ * Las variables opcionales que traen un valor por defecto pueden quedar como
+ * `VAR=` en el `.env`; sin este paso Zod las ve como cadena vacía y no aplica
+ * el default.
+ */
+function optionalUrl(fallback: string) {
+  return z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().url().default(fallback),
+  );
+}
+
 const envSchema = z.object({
   SUPABASE_URL: z.string().url(),
   SUPABASE_PUBLISHABLE_KEY: z.string().min(1),
@@ -13,10 +25,7 @@ const envSchema = z.object({
   VERIFICATION_SECRET: z.string().min(16),
   KAPSO_API_KEY: z.string().optional().default(''),
   KAPSO_PHONE_NUMBER_ID: z.string().optional().default(''),
-  KAPSO_API_URL: z
-    .string()
-    .url()
-    .default('https://api.kapso.ai/meta/whatsapp/v24.0'),
+  KAPSO_API_URL: optionalUrl('https://api.kapso.ai/meta/whatsapp/v24.0'),
   /** Plantilla AUTHENTICATION aprobada. Vacía = texto libre (solo ventana 24 h). */
   WHATSAPP_TEMPLATE_NAME: z.string().optional().default(''),
   WHATSAPP_TEMPLATE_LANG: z.string().optional().default('es_ES'),

@@ -41,6 +41,19 @@ export type Supplier = {
   geoUpdatedAt?: string;
 };
 
+/** Idea de compra: qué comprar y, opcionalmente, a qué proveedor asignarla. */
+export type PurchaseIdea = {
+  id: string;
+  title: string;
+  notes: string;
+  quantity?: number;
+  estimatedCost?: number;
+  supplierId?: string;
+  createdAt: string;
+  updatedAt?: string;
+  matchedAt?: string;
+};
+
 export type Store = {
   id: string;
   name: string;
@@ -149,6 +162,7 @@ export type Refund = {
   method: 'cash' | 'transfer';
   reference: string;
   reason: string;
+  cashSessionId?: string;
 };
 
 export type Order = {
@@ -175,6 +189,8 @@ export type Order = {
   sellerName?: string;
   cashReceived?: number;
   change?: number;
+  /** Caja/turno en el que se cobró la venta o el pedido. */
+  cashSessionId?: string;
 };
 
 export type Supply = {
@@ -213,15 +229,15 @@ export const CASH_CATEGORIES: {
   label: string;
   type: CashMovementType;
 }[] = [
-  { id: 'initial', label: 'Fondo inicial', type: 'in' },
+  { id: 'initial', label: 'Aporte al negocio', type: 'in' },
   { id: 'other_in', label: 'Otro ingreso', type: 'in' },
   { id: 'purchase', label: 'Compra de insumos', type: 'out' },
-  { id: 'expense', label: 'Gasto extra', type: 'out' },
+  { id: 'expense', label: 'Gasto del negocio', type: 'out' },
   { id: 'withdrawal', label: 'Retiro', type: 'out' },
   { id: 'other_out', label: 'Otro egreso', type: 'out' },
 ];
 
-/** Movimiento manual de caja chica (independiente de las ventas). */
+/** Movimiento manual de caja del negocio (independiente de las ventas). */
 export type CashMovement = {
   id: string;
   at: string;
@@ -231,6 +247,25 @@ export type CashMovement = {
   note: string;
   voidedAt?: string;
   createdBy?: string;
+  cashSessionId?: string;
+};
+
+/**
+ * Caja/turno de ventas. Define el "día" comercial: puede abrir un día y cerrar
+ * después de medianoche. Solo puede existir una caja abierta a la vez.
+ */
+export type CashSession = {
+  id: string;
+  openedAt: string;
+  openingAmount: number;
+  openedBy?: string;
+  openingNote?: string;
+  closedAt?: string;
+  closedBy?: string;
+  countedAmount?: number;
+  expectedCash?: number;
+  difference?: number;
+  closeNote?: string;
 };
 
 export type PriceChange = {
@@ -247,11 +282,33 @@ export type PriceChange = {
   }[];
 };
 
+export type ChannelType = 'whatsapp' | 'instagram' | 'messenger' | 'facebook' | 'email';
+
+/** Canal de comunicación conectado al negocio (WhatsApp, RRSS o correo). */
+export type Channel = {
+  id: string;
+  type: ChannelType;
+  /** Número, @usuario, nombre de página o correo del canal. */
+  handle: string;
+  displayName?: string;
+  createdAt: string;
+};
+
+export const CHANNEL_TYPES: { id: ChannelType; label: string }[] = [
+  { id: 'whatsapp', label: 'WhatsApp' },
+  { id: 'instagram', label: 'Instagram' },
+  { id: 'messenger', label: 'Messenger' },
+  { id: 'facebook', label: 'Facebook' },
+  { id: 'email', label: 'Correo' },
+];
+
 export type Shop = {
   schemaVersion: number;
   settings: Settings;
   categories: Category[];
   suppliers: Supplier[];
+  purchaseIdeas: PurchaseIdea[];
+  channels: Channel[];
   stores: Store[];
   clients: Client[];
   variants: Variant[];
@@ -259,6 +316,7 @@ export type Shop = {
   supplies: Supply[];
   movements: Movement[];
   cashMovements: CashMovement[];
+  cashSessions: CashSession[];
   priceChanges: PriceChange[];
   operations: string[];
 };
@@ -431,6 +489,8 @@ export const emptyShop = (): Shop => ({
   },
   categories: [],
   suppliers: [],
+  purchaseIdeas: [],
+  channels: [],
   stores: [],
   clients: [],
   variants: [],
@@ -438,6 +498,7 @@ export const emptyShop = (): Shop => ({
   supplies: [],
   movements: [],
   cashMovements: [],
+  cashSessions: [],
   priceChanges: [],
   operations: [],
 });
@@ -467,13 +528,19 @@ export function variantLabel(variant: Variant): string {
 export function normalizeShop(input: Shop | null | undefined): Shop {
   const base = emptyShop();
   const source = (input ?? {}) as Partial<Shop>;
-  return {
+  const normalized: Shop = {
     ...base,
     ...source,
     schemaVersion: 2,
     settings: { ...base.settings, ...(source.settings ?? {}) },
     categories: Array.isArray(source.categories) ? source.categories : [],
     suppliers: Array.isArray(source.suppliers) ? source.suppliers : [],
+    purchaseIdeas: (Array.isArray(source.purchaseIdeas) ? source.purchaseIdeas : []).filter(
+      (idea) => idea && typeof idea === 'object',
+    ),
+    channels: (Array.isArray(source.channels) ? source.channels : []).filter(
+      (channel) => channel && typeof channel === 'object',
+    ),
     stores: Array.isArray(source.stores) ? source.stores : [],
     clients: Array.isArray(source.clients) ? source.clients : [],
     variants: (Array.isArray(source.variants) ? source.variants : []).map((variant) => ({
@@ -494,9 +561,30 @@ export function normalizeShop(input: Shop | null | undefined): Shop {
     cashMovements: (Array.isArray(source.cashMovements) ? source.cashMovements : []).filter(
       (movement) => movement && typeof movement === 'object',
     ),
+    cashSessions: (Array.isArray(source.cashSessions) ? source.cashSessions : [])
+      .filter((session) => session && typeof session === 'object')
+      .map((session) => ({ ...session })),
     priceChanges: Array.isArray(source.priceChanges) ? source.priceChanges : [],
     operations: Array.isArray(source.operations) ? source.operations : [],
   };
+  return refreshClosedSessions(normalized);
+}
+
+/**
+ * Recalcula el efectivo esperado y la diferencia de las cajas cerradas a
+ * partir del documento actual: si después del cierre se anuló un movimiento o
+ * se canceló una venta, el snapshot guardado al cerrar ya no debe contarlos.
+ */
+function refreshClosedSessions(shop: Shop): Shop {
+  for (const session of shop.cashSessions) {
+    if (!session.closedAt) continue;
+    const expectedCash = cashSessionSummary(shop, session).expectedCash;
+    session.expectedCash = expectedCash;
+    if (session.countedAmount !== undefined) {
+      session.difference = session.countedAmount - expectedCash;
+    }
+  }
+  return shop;
 }
 
 export function cashCategoryLabel(category: CashCategory): string {
@@ -510,7 +598,7 @@ export type CashSummary = {
   movements: CashMovement[];
 };
 
-/** Saldo y movimientos de caja chica. Las ventas no afectan este saldo. */
+/** Saldo y movimientos de caja del negocio. Las ventas no afectan este saldo. */
 export function cashSummary(shop: Shop): CashSummary {
   const list = Array.isArray(shop.cashMovements) ? shop.cashMovements : [];
   let income = 0;
@@ -528,6 +616,378 @@ export function cashSummary(shop: Shop): CashSummary {
       (a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id),
     ),
   };
+}
+
+export type DaySales = {
+  total: number;
+  count: number;
+  byMethod: Record<string, number>;
+  orders: Order[];
+  /** Total de devoluciones registradas en ese día. */
+  refunds: number;
+};
+
+function applyRefunds(
+  byMethod: Record<string, number>,
+  refunds: { amount: number; method: 'cash' | 'transfer' }[],
+): number {
+  let total = 0;
+  for (const refund of refunds) {
+    total += refund.amount;
+    const method = refund.method === 'transfer' ? 'transfer' : 'cash';
+    byMethod[method] = (byMethod[method] ?? 0) - refund.amount;
+  }
+  return total;
+}
+
+/**
+ * Ventas de un día: pedidos pagados en esa fecha (YYYY-MM-DD en hora de Chile)
+ * y no cancelados. Lo usan Inicio ("Vendido hoy") y Caja del negocio para mostrar el
+ * mismo número.
+ *
+ * La fecha se calcula con `today(new Date(paidAt))` y NO con
+ * `paidAt.startsWith(day)`: el timestamp está en UTC, así que una venta hecha
+ * después de las 21:00 (hora de Chile) ya tiene fecha UTC del día siguiente.
+ */
+export function salesOnDay(shop: Shop, day = today()): DaySales {
+  const orders = shop.orders.filter(
+    (order) =>
+      order.status !== 'cancelled' &&
+      Boolean(order.paidAt) &&
+      today(new Date(order.paidAt!)) === day,
+  );
+  const byMethod: Record<string, number> = {};
+  for (const order of orders) {
+    const method = order.paymentMethod ?? 'cash';
+    byMethod[method] = (byMethod[method] ?? 0) + order.total;
+  }
+  const refundsToday: { amount: number; method: 'cash' | 'transfer' }[] = [];
+  for (const order of shop.orders) {
+    if (order.status === 'cancelled') continue;
+    for (const refund of order.refunds ?? []) {
+      if (today(new Date(refund.at)) === day) {
+        refundsToday.push({ amount: refund.amount, method: refund.method });
+      }
+    }
+  }
+  const refunds = applyRefunds(byMethod, refundsToday);
+  const gross = orders.reduce((sum, order) => sum + order.total, 0);
+  return {
+    total: gross - refunds,
+    count: orders.length,
+    byMethod,
+    orders,
+    refunds,
+  };
+}
+
+/**
+ * Venta directa registrada desde "Vender": usa el cliente anónimo de feria y
+ * no es un pedido con cliente real.
+ */
+export function isDirectSale(order: Order): boolean {
+  return order.clientId === FERIA_CLIENT_ID;
+}
+
+/** Caja actualmente abierta, si existe. */
+export function openCashSession(shop: Shop): CashSession | undefined {
+  const sessions = Array.isArray(shop.cashSessions) ? shop.cashSessions : [];
+  return sessions.find((session) => !session.closedAt);
+}
+
+export type CashSessionSummary = {
+  session: CashSession;
+  total: number;
+  count: number;
+  byMethod: Record<string, number>;
+  orders: Order[];
+  cashSales: number;
+  refunds: number;
+  cashRefunds: number;
+  cashIn: number;
+  cashOut: number;
+  expectedCash: number;
+  /** Diferencia contra el efectivo contado, recalculada con el documento actual. */
+  difference?: number;
+};
+
+/**
+ * Resumen de una caja/turno: ventas cobradas en ella (directas y pedidos
+ * pagados durante el turno), movimientos manuales del turno, reembolsos en
+ * efectivo y efectivo esperado en caja.
+ */
+export function cashSessionSummary(shop: Shop, session: CashSession): CashSessionSummary {
+  const orders = shop.orders.filter(
+    (order) =>
+      order.cashSessionId === session.id &&
+      order.status !== 'cancelled' &&
+      Boolean(order.paidAt),
+  );
+  const byMethod: Record<string, number> = {};
+  for (const order of orders) {
+    const method = order.paymentMethod ?? 'cash';
+    byMethod[method] = (byMethod[method] ?? 0) + order.total;
+  }
+  const grossTotal = orders.reduce((sum, order) => sum + order.total, 0);
+  const cashSales = byMethod.cash ?? 0;
+
+  let cashIn = 0;
+  let cashOut = 0;
+  for (const movement of shop.cashMovements ?? []) {
+    if (movement.cashSessionId !== session.id || movement.voidedAt) continue;
+    if (movement.type === 'in') cashIn += movement.amount;
+    else cashOut += movement.amount;
+  }
+
+  let cashRefunds = 0;
+  const sessionRefunds: { amount: number; method: 'cash' | 'transfer' }[] = [];
+  for (const order of shop.orders) {
+    if (order.status === 'cancelled') continue;
+    for (const refund of order.refunds ?? []) {
+      if (refund.cashSessionId !== session.id) continue;
+      sessionRefunds.push({ amount: refund.amount, method: refund.method });
+      if (refund.method === 'cash') cashRefunds += refund.amount;
+    }
+  }
+  const refunds = applyRefunds(byMethod, sessionRefunds);
+  const total = grossTotal - refunds;
+
+  const expectedCash =
+    (session.openingAmount ?? 0) + cashSales + cashIn - cashOut - cashRefunds;
+  const difference =
+    session.countedAmount !== undefined ? session.countedAmount - expectedCash : undefined;
+
+  return {
+    session,
+    total,
+    count: orders.length,
+    byMethod,
+    orders,
+    cashSales,
+    refunds,
+    cashRefunds,
+    cashIn,
+    cashOut,
+    expectedCash,
+    ...(difference !== undefined ? { difference } : {}),
+  };
+}
+
+export type SalesLedgerEntry = {
+  key: string;
+  type: 'sale' | 'refund';
+  at: string;
+  order: Order;
+  refund?: Refund;
+};
+
+function sortLedger(entries: SalesLedgerEntry[]): SalesLedgerEntry[] {
+  return entries.sort(
+    (a, b) => b.at.localeCompare(a.at) || b.key.localeCompare(a.key),
+  );
+}
+
+/** Bitácora de ventas y devoluciones de una caja/turno (más reciente primero). */
+export function salesLedgerForSession(shop: Shop, sessionId: string): SalesLedgerEntry[] {
+  const entries: SalesLedgerEntry[] = [];
+  for (const order of shop.orders) {
+    if (order.status === 'cancelled') continue;
+    if (order.cashSessionId === sessionId && order.paidAt) {
+      entries.push({
+        key: `sale:${order.id}`,
+        type: 'sale',
+        at: order.paidAt,
+        order,
+      });
+    }
+    for (const refund of order.refunds ?? []) {
+      if (refund.cashSessionId === sessionId) {
+        entries.push({
+          key: `refund:${order.id}:${refund.id}`,
+          type: 'refund',
+          at: refund.at,
+          order,
+          refund,
+        });
+      }
+    }
+  }
+  return sortLedger(entries);
+}
+
+/** Bitácora de ventas y devoluciones de un día del historial (caja o legado). */
+export function salesDayLedger(shop: Shop, day: SalesDay): SalesLedgerEntry[] {
+  if (day.kind === 'session' && day.session) {
+    return salesLedgerForSession(shop, day.session.id);
+  }
+  const sessionIds = new Set((shop.cashSessions ?? []).map((session) => session.id));
+  const entries: SalesLedgerEntry[] = [];
+  for (const order of day.orders) {
+    entries.push({
+      key: `sale:${order.id}`,
+      type: 'sale',
+      at: order.paidAt ?? order.createdAt,
+      order,
+    });
+    for (const refund of order.refunds ?? []) {
+      if (refund.cashSessionId && sessionIds.has(refund.cashSessionId)) continue;
+      entries.push({
+        key: `refund:${order.id}:${refund.id}`,
+        type: 'refund',
+        at: refund.at,
+        order,
+        refund,
+      });
+    }
+  }
+  return sortLedger(entries);
+}
+
+export type SalesDay = {
+  /** `session:<id>` para cajas/turnos; `day:<YYYY-MM-DD>` para ventas antiguas. */
+  key: string;
+  kind: 'session' | 'day';
+  isOpen: boolean;
+  session?: CashSession;
+  day?: string;
+  /** Fecha comercial (YYYY-MM-DD en Chile): apertura de la caja o fecha de la venta sin caja. */
+  businessDay: string;
+  openedAt?: string;
+  closedAt?: string;
+  total: number;
+  count: number;
+  byMethod: Record<string, number>;
+  orders: Order[];
+  /** Devoluciones descontadas en esta entrada. */
+  refunds: number;
+  /** Fecha/hora usada para ordenar el historial (más reciente primero). */
+  sortAt: string;
+};
+
+function summarizeOrders(
+  orders: Order[],
+  refundsToApply: { amount: number; method: 'cash' | 'transfer' }[] = [],
+) {
+  const byMethod: Record<string, number> = {};
+  for (const order of orders) {
+    const method = order.paymentMethod ?? 'cash';
+    byMethod[method] = (byMethod[method] ?? 0) + order.total;
+  }
+  const gross = orders.reduce((sum, order) => sum + order.total, 0);
+  const refunds = applyRefunds(byMethod, refundsToApply);
+  return {
+    total: gross - refunds,
+    byMethod,
+    refunds,
+  };
+}
+
+/**
+ * Historial de ventas por día: una entrada por cada caja/turno (abierta o
+ * cerrada) más las ventas antiguas sin caja agrupadas por fecha calendario de
+ * Chile. Ordenado de más reciente a más antiguo.
+ */
+export function salesByDay(shop: Shop): SalesDay[] {
+  const sessions = Array.isArray(shop.cashSessions) ? shop.cashSessions : [];
+  const sessionIds = new Set(sessions.map((session) => session.id));
+  const days: SalesDay[] = sessions.map((session) => {
+    const summary = cashSessionSummary(shop, session);
+    return {
+      key: `session:${session.id}`,
+      kind: 'session' as const,
+      isOpen: !session.closedAt,
+      session,
+      businessDay: today(new Date(session.openedAt)),
+      openedAt: session.openedAt,
+      closedAt: session.closedAt,
+      total: summary.total,
+      count: summary.count,
+      byMethod: summary.byMethod,
+      orders: summary.orders,
+      refunds: summary.refunds,
+      sortAt: session.closedAt ?? session.openedAt,
+    };
+  });
+
+  const legacyByDay = new Map<string, Order[]>();
+  for (const order of shop.orders) {
+    if (order.status === 'cancelled' || !order.paidAt) continue;
+    if (order.cashSessionId && sessionIds.has(order.cashSessionId)) continue;
+    const day = today(new Date(order.paidAt));
+    const list = legacyByDay.get(day) ?? [];
+    list.push(order);
+    legacyByDay.set(day, list);
+  }
+  for (const [day, orders] of legacyByDay) {
+    const orderIds = new Set(orders.map((order) => order.id));
+    const legacyRefunds: { amount: number; method: 'cash' | 'transfer' }[] = [];
+    for (const order of shop.orders) {
+      if (!orderIds.has(order.id)) continue;
+      for (const refund of order.refunds ?? []) {
+        // Si la devolución tiene una caja asociada, ya se descontó en esa caja.
+        if (refund.cashSessionId && sessionIds.has(refund.cashSessionId)) continue;
+        legacyRefunds.push({ amount: refund.amount, method: refund.method });
+      }
+    }
+    const totals = summarizeOrders(orders, legacyRefunds);
+    days.push({
+      key: `day:${day}`,
+      kind: 'day',
+      isOpen: false,
+      day,
+      businessDay: day,
+      total: totals.total,
+      count: orders.length,
+      byMethod: totals.byMethod,
+      orders,
+      refunds: totals.refunds,
+      sortAt: orders.reduce(
+        (latest, order) => (order.paidAt! > latest ? order.paidAt! : latest),
+        `${day}T00:00:00.000Z`,
+      ),
+    });
+  }
+
+  return days.sort((a, b) => {
+    if (a.isOpen !== b.isOpen) return a.isOpen ? -1 : 1;
+    return b.sortAt.localeCompare(a.sortAt) || b.key.localeCompare(a.key);
+  });
+}
+
+/**
+ * Filtra los días de venta por fecha comercial (inclusive). Una caja que cruza
+ * medianoche pertenece al día en que se abrió, no se divide entre dos fechas.
+ */
+export function salesInRange(shop: Shop, from = '', to = ''): SalesDay[] {
+  return salesByDay(shop).filter(
+    (day) =>
+      (!from || day.businessDay >= from) && (!to || day.businessDay <= to),
+  );
+}
+
+export type SalesDaysSummary = {
+  total: number;
+  count: number;
+  byMethod: Record<string, number>;
+  refunds: number;
+  days: number;
+};
+
+/** Suma totales de varios días de venta (para el resumen de un rango). */
+export function summarizeSalesDays(days: SalesDay[]): SalesDaysSummary {
+  const byMethod: Record<string, number> = {};
+  let total = 0;
+  let count = 0;
+  let refunds = 0;
+  for (const day of days) {
+    total += day.total;
+    count += day.count;
+    refunds += day.refunds ?? 0;
+    for (const [method, amount] of Object.entries(day.byMethod)) {
+      byMethod[method] = (byMethod[method] ?? 0) + amount;
+    }
+  }
+  return { total, count, byMethod, refunds, days: days.length };
 }
 
 export function roundPrice(value: number, mode: Rounding = 'none'): number {
@@ -1073,6 +1533,92 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
       break;
     }
 
+    case 'purchaseIdea.save': {
+      const existing = p.ideaId
+        ? shop.purchaseIdeas.find((idea) => idea.id === p.ideaId) ??
+          fail('La idea no existe.')
+        : null;
+      const title = str(p.title, 'Qué comprar', true, 160);
+      const notes = str(p.notes ?? '', 'Notas', false, 1000);
+      const quantity = optionalNum(p.quantity, 'Cantidad', 1, 1000000);
+      const estimatedCost = optionalNum(p.estimatedCost, 'Costo estimado', 0);
+      if (existing) {
+        existing.title = title;
+        existing.notes = notes;
+        if (quantity !== undefined) existing.quantity = quantity;
+        else delete existing.quantity;
+        if (estimatedCost !== undefined) existing.estimatedCost = estimatedCost;
+        else delete existing.estimatedCost;
+        existing.updatedAt = at;
+      } else {
+        shop.purchaseIdeas.push({
+          id: crypto.randomUUID(),
+          title,
+          notes,
+          ...(quantity !== undefined ? { quantity } : {}),
+          ...(estimatedCost !== undefined ? { estimatedCost } : {}),
+          createdAt: at,
+        });
+      }
+      break;
+    }
+
+    case 'purchaseIdea.match': {
+      const idea = shop.purchaseIdeas.find((item) => item.id === p.ideaId) ??
+        fail('La idea no existe.');
+      if (p.supplierId === null || p.supplierId === undefined || p.supplierId === '') {
+        delete idea.supplierId;
+        delete idea.matchedAt;
+        idea.updatedAt = at;
+        break;
+      }
+      const supplierId = str(p.supplierId, 'Proveedor', true, 100);
+      const supplier = shop.suppliers.find((item) => item.id === supplierId) ??
+        fail('El proveedor no existe.');
+      if (!supplier.active) return fail('No puedes asignar un proveedor archivado.');
+      idea.supplierId = supplier.id;
+      idea.matchedAt = at;
+      idea.updatedAt = at;
+      break;
+    }
+
+    case 'purchaseIdea.remove': {
+      const index = shop.purchaseIdeas.findIndex((idea) => idea.id === p.ideaId);
+      if (index < 0) return fail('La idea no existe.');
+      shop.purchaseIdeas.splice(index, 1);
+      break;
+    }
+
+    case 'channel.connect': {
+      const rawType = str(p.type, 'Canal', true, 30);
+      const type = CHANNEL_TYPES.find((item) => item.id === rawType)?.id ??
+        fail('Selecciona un canal válido.');
+      const handle = str(p.handle, 'Contacto del canal', true, 320);
+      const displayName = optionalStr(p.displayName, 'Nombre visible', 320);
+      const existing = shop.channels.find((item) => item.type === type);
+      if (existing) {
+        existing.handle = handle;
+        if (displayName) existing.displayName = displayName;
+        else delete existing.displayName;
+        break;
+      }
+      shop.channels.push({
+        id: crypto.randomUUID(),
+        type,
+        handle,
+        ...(displayName ? { displayName } : {}),
+        createdAt: at,
+      });
+      break;
+    }
+
+    case 'channel.disconnect': {
+      const index = shop.channels.findIndex((item) => item.id === p.channelId);
+      if (index < 0) return fail('El canal no existe.');
+      shop.channels.splice(index, 1);
+      break;
+    }
+
     case 'store.save': {
       const existing = p.storeId
         ? shop.stores.find((item) => item.id === p.storeId) ??
@@ -1138,6 +1684,10 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
     }
 
     case 'sale.create': {
+      const openSession = openCashSession(shop);
+      if (!openSession) {
+        return fail('Abre la caja antes de vender.');
+      }
       if (!Array.isArray(p.lines) || !p.lines.length || p.lines.length > 100) {
         return fail('Agrega al menos un producto.');
       }
@@ -1222,6 +1772,7 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
         paymentMethod: p.method,
         dueHistory: [],
         refunds: [],
+        cashSessionId: openSession.id,
         ...(typeof p.sellerId === 'string' && p.sellerId.trim() ? { sellerId: str(p.sellerId, 'Vendedor', true, 100) } : {}),
         ...(typeof p.sellerName === 'string' && p.sellerName.trim() ? { sellerName: str(p.sellerName, 'Vendedor', false, 100) } : {}),
         ...(cashReceived !== undefined ? { cashReceived } : {}),
@@ -1367,12 +1918,17 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
       if (order.status === 'cancelled' || order.paidAt) {
         return fail('El pedido está cancelado o ya tiene un pago registrado.');
       }
+      const openSession = openCashSession(shop);
+      if (!openSession) {
+        return fail('Abre la caja antes de registrar el pago.');
+      }
       if (p.method !== 'cash' && p.method !== 'transfer' && p.method !== 'debit') {
         return fail('Selecciona el método de pago.');
       }
       order.paidAt = at;
       order.paymentMethod = p.method;
       order.paymentReference = str(p.reference ?? '', 'Referencia', false, 150);
+      order.cashSessionId = openSession.id;
       break;
     }
 
@@ -1380,6 +1936,10 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
       const order = findOrder();
       if (!order.paidAt || order.status === 'cancelled') {
         return fail('Solo puedes registrar devoluciones de un pedido pagado y no cancelado.');
+      }
+      const openSession = openCashSession(shop);
+      if (!openSession) {
+        return fail('Abre la caja antes de registrar la devolución.');
       }
       if (!Array.isArray(p.lines) || !p.lines.length || p.lines.length > 100) {
         return fail('Selecciona al menos un producto para devolver.');
@@ -1424,6 +1984,7 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
         method: p.method,
         reference,
         reason,
+        cashSessionId: openSession.id,
       });
       for (const line of refundLines.filter((item) => item.restock)) {
         const variant = findVariant(line.variantId);
@@ -1518,7 +2079,7 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
 
     case 'cash.move': {
       if (p.type !== 'in' && p.type !== 'out') {
-        return fail('Selecciona si el movimiento es ingreso o egreso.');
+        return fail('Selecciona si el movimiento es entrada o salida.');
       }
       const category = CASH_CATEGORIES.find((item) => item.id === p.category);
       if (!category) return fail('Selecciona una categoría válida.');
@@ -1528,6 +2089,7 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
       const amount = num(p.amount, 'Monto', 1, 1000000000);
       const note = str(p.note ?? '', 'Descripción', p.type === 'out', 300);
       const createdBy = optionalStr(p.createdBy, 'Registrado por', 320);
+      const openSession = openCashSession(shop);
       shop.cashMovements.push({
         id: crypto.randomUUID(),
         at,
@@ -1536,7 +2098,45 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
         amount,
         note,
         ...(createdBy ? { createdBy } : {}),
+        ...(openSession ? { cashSessionId: openSession.id } : {}),
       });
+      break;
+    }
+
+    case 'cash.open': {
+      if (openCashSession(shop)) {
+        return fail('Ya hay una caja abierta. Ciérrala antes de abrir otra.');
+      }
+      const openingAmount = optionalNum(p.openingAmount, 'Efectivo inicial', 0) ?? 0;
+      const openedBy = optionalStr(p.openedBy, 'Abierto por', 320);
+      const openingNote = str(p.openingNote ?? '', 'Nota', false, 300);
+      shop.cashSessions.push({
+        id: crypto.randomUUID(),
+        openedAt: at,
+        openingAmount,
+        ...(openedBy ? { openedBy } : {}),
+        ...(openingNote ? { openingNote } : {}),
+      });
+      break;
+    }
+
+    case 'cash.close': {
+      const openSession = openCashSession(shop);
+      if (!openSession) {
+        return fail('No hay una caja abierta para cerrar.');
+      }
+      const summary = cashSessionSummary(shop, openSession);
+      const countedAmount = optionalNum(p.countedAmount, 'Efectivo contado', 0);
+      const closedBy = optionalStr(p.closedBy, 'Cerrado por', 320);
+      const closeNote = str(p.closeNote ?? '', 'Nota', false, 300);
+      openSession.closedAt = at;
+      openSession.expectedCash = summary.expectedCash;
+      if (countedAmount !== undefined) {
+        openSession.countedAmount = countedAmount;
+        openSession.difference = countedAmount - summary.expectedCash;
+      }
+      if (closedBy) openSession.closedBy = closedBy;
+      if (closeNote) openSession.closeNote = closeNote;
       break;
     }
 
@@ -1545,6 +2145,16 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
         fail('El movimiento no existe.');
       if (movement.voidedAt) return fail('El movimiento ya fue anulado.');
       movement.voidedAt = at;
+      if (movement.cashSessionId) {
+        const session = shop.cashSessions.find((item) => item.id === movement.cashSessionId);
+        if (session?.closedAt) {
+          const expectedCash = cashSessionSummary(shop, session).expectedCash;
+          session.expectedCash = expectedCash;
+          if (session.countedAmount !== undefined) {
+            session.difference = session.countedAmount - expectedCash;
+          }
+        }
+      }
       break;
     }
 

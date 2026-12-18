@@ -72,6 +72,10 @@ ESTILO
 const DATA_OPEN = '<<<DATA';
 const DATA_CLOSE = 'DATA>>>';
 
+/** Presupuesto máximo de una pregunta completa (varias llamadas al proveedor). */
+const CHAT_TOTAL_BUDGET_MS = 120_000;
+const CHAT_STEP_TIMEOUT_MS = 45_000;
+
 function toolResultContent(name: string, result: unknown): string {
   const json = JSON.stringify(result)
     .replaceAll(DATA_OPEN, '')
@@ -228,13 +232,22 @@ export class AssistantService {
     init: RequestInit,
     timeoutMs: number,
   ): Promise<Response> {
+    const url = `${this.baseUrl(provider)}${path}`;
     try {
-      return await fetch(`${this.baseUrl(provider)}${path}`, {
+      return await fetch(url, {
         ...init,
         signal: AbortSignal.timeout(timeoutMs),
       });
-    } catch {
-      throw new GatewayTimeoutException('El proveedor del modelo no respondió a tiempo.');
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        (error.name === 'TimeoutError' || error.name === 'AbortError')
+      ) {
+        throw new GatewayTimeoutException('El proveedor del modelo no respondió a tiempo.');
+      }
+      throw new ServiceUnavailableException(
+        'No pudimos conectar con el proveedor del modelo. Revisa tu conexión e intenta nuevamente.',
+      );
     }
   }
 
@@ -268,8 +281,15 @@ export class AssistantService {
       })),
     ];
     const toolsUsed: string[] = [];
+    const deadline = Date.now() + CHAT_TOTAL_BUDGET_MS;
 
     for (let step = 0; step < 6; step += 1) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        throw new GatewayTimeoutException(
+          'El asistente tardó demasiado en responder. Intenta una pregunta más concreta.',
+        );
+      }
       const response = await this.request(
         body.provider,
         key,
@@ -289,7 +309,7 @@ export class AssistantService {
             max_tokens: 900,
           }),
         },
-        45_000,
+        Math.min(CHAT_STEP_TIMEOUT_MS, remaining),
       );
 
       if (!response.ok) this.providerError(response.status, body.provider);

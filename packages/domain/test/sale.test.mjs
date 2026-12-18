@@ -5,6 +5,8 @@ import {
   emptyShop,
   FERIA_CLIENT_ID,
   FERIA_CLIENT_NAME,
+  isDirectSale,
+  salesOnDay,
 } from '../src/index.ts';
 
 const at = '2026-12-14T10:00:00.000Z';
@@ -23,6 +25,7 @@ function setup(stock = 5) {
     profitPercent: 0,
     stock,
   });
+  run('cash.open', {});
   const variant = state.variants[0];
   return { run, get state() { return state; }, get id() { return variant.id; }, get price() { return variant.price; } };
 }
@@ -127,6 +130,63 @@ test('es idempotente por id', () => {
   x.run('sale.create', { lines: [{ variantId: x.id, quantity: 2 }], method: 'cash' }, id);
   assert.equal(x.state.orders.length, 1);
   assert.equal(x.state.variants[0].stock, 3);
+});
+
+test('salesOnDay suma solo las ventas entregadas y pagadas en la fecha indicada', () => {
+  const x = setup(10);
+  x.run('sale.create', { lines: [{ variantId: x.id, quantity: 2 }], method: 'cash' });
+  x.run('sale.create', { lines: [{ variantId: x.id, quantity: 1 }], method: 'transfer' });
+
+  const day = salesOnDay(x.state, '2026-12-14');
+  assert.equal(day.count, 2);
+  assert.equal(day.total, x.price * 3);
+  assert.equal(day.byMethod.cash, x.price * 2);
+  assert.equal(day.byMethod.transfer, x.price);
+  assert.equal(day.orders.length, 2);
+
+  assert.equal(salesOnDay(x.state, '2026-12-15').total, 0);
+});
+
+test('salesOnDay usa la fecha de Chile, no el prefijo UTC del timestamp', () => {
+  const x = setup(10);
+  // 22:30 del 14 dic en Chile (UTC-3) = 01:30 UTC del 15 dic.
+  const late = applyCommand(
+    x.state,
+    {
+      kind: 'sale.create',
+      payload: { lines: [{ variantId: x.id, quantity: 1 }], method: 'cash' },
+      id: crypto.randomUUID(),
+    },
+    '2026-12-15T01:30:00.000Z',
+  );
+
+  assert.equal(salesOnDay(late, '2026-12-14').count, 1);
+  assert.equal(salesOnDay(late, '2026-12-14').total, x.price);
+  assert.equal(salesOnDay(late, '2026-12-15').count, 0);
+});
+
+test('isDirectSale distingue ventas de Vender de pedidos con cliente', () => {
+  const x = setup(10);
+  const sale = x.run('sale.create', {
+    lines: [{ variantId: x.id, quantity: 1 }],
+    method: 'cash',
+  }).orders[0];
+  assert.equal(isDirectSale(sale), true);
+
+  x.run('client.save', {
+    name: 'Ana',
+    phone: '+56911111111',
+    notes: '',
+  });
+  const clientId = x.state.clients.at(-1).id;
+  const order = x.run('order.create', {
+    clientId,
+    lines: [{ variantId: x.id, quantity: 1 }],
+    paymentMode: 'later',
+    method: 'cash',
+    dueDate: '2026-12-20',
+  }).orders.at(-1);
+  assert.equal(isDirectSale(order), false);
 });
 
 test('rechaza líneas vacías o productos duplicados en la venta', () => {

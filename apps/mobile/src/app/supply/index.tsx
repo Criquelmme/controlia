@@ -12,10 +12,10 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Badge, Button, Card, EmptyState, SectionTitle } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, ListTotal, SectionTitle } from '@/components/ui';
 import { getShop, sendCommand, type ShopResponse } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { formatDate } from '@/lib/format';
+import { formatDate, money } from '@/lib/format';
 import { colors, spacing } from '@/theme';
 
 export default function SuppliesScreen() {
@@ -30,6 +30,13 @@ export default function SuppliesScreen() {
   });
   const shop: Shop | undefined = query.data?.shop;
   const supplies = [...(shop?.supplies ?? [])].reverse();
+  const suppliesWithCost = supplies.filter(
+    (supply) => !supply.cancelled && supply.unitCost !== undefined,
+  );
+  const suppliesTotal = suppliesWithCost.reduce(
+    (sum, supply) => sum + (supply.unitCost ?? 0) * supply.quantity,
+    0,
+  );
 
   const cancel = useMutation({
     mutationFn: (supplyId: string) =>
@@ -60,7 +67,13 @@ export default function SuppliesScreen() {
         />
 
         {supplies.length ? (
-          <View style={styles.list}>
+          <>
+            <ListTotal
+              label="Total estimado de encargos"
+              value={money(suppliesTotal)}
+              note={`${suppliesWithCost.length} de ${supplies.length} con costo · no incluye cancelados`}
+            />
+            <View style={styles.list}>
             {supplies.map((supply) => {
               const order = shop?.orders.find((item) => item.id === supply.orderId);
               const variant = shop?.variants.find((item) => item.id === supply.variantId);
@@ -87,6 +100,12 @@ export default function SuppliesScreen() {
                       </Text>
                       {supplier ? (
                         <Text style={styles.meta}>Proveedor: {supplier.name}</Text>
+                      ) : null}
+                      {supply.unitCost !== undefined ? (
+                        <Text style={styles.meta}>
+                          Costo {money(supply.unitCost)} c/u · Total{' '}
+                          {money(supply.unitCost * supply.quantity)}
+                        </Text>
                       ) : null}
                     </View>
                     <Badge
@@ -141,7 +160,8 @@ export default function SuppliesScreen() {
                 </Card>
               );
             })}
-          </View>
+            </View>
+          </>
         ) : query.isLoading ? (
           <EmptyState title="Cargando encargos…" text="Un momento." />
         ) : (

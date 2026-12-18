@@ -7,6 +7,7 @@ function setup(stock = 2) {
   function run(kind,payload={},id=crypto.randomUUID()) { state=applyCommand(state,{kind,payload,id},at); return state; }
   run('client.save',{name:'Camila',phone:'+56912345678',notes:''});
   run('variant.create',{name:'Polera',size:'M',color:'Blanco',purchasePrice:15990,profitPercent:0,stock});
+  run('cash.open',{});
   return { run, deliver(id, quantities) { const order=state.orders.find(o=>o.id===id); const lines=order.lines.map(l=>({variantId:l.variantId,quantity:quantities?.[l.variantId]??l.reserved})).filter(l=>l.quantity>0); return run('order.deliver',{orderId:id,lines}); }, get state(){return state;}, get v(){return state.variants[0].id;}, get c(){return state.clients[0].id;}, order(q=1, mode='now', method='cash') { run('order.create',{clientId:state.clients[0].id,lines:[{variantId:state.variants[0].id,quantity:q}],paymentMode:mode,method,dueDate:'2026-11-01'}); return state.orders.at(-1).id; } };
 }
 test('clients record their creation time without changing it when edited',()=>{const x=setup();assert.equal(x.state.clients[0].createdAt,at);x.run('client.save',{clientId:x.c,name:'Camila Actualizada',phone:'+56911111111',notes:''});assert.equal(x.state.clients[0].createdAt,at);assert.equal(x.state.clients[0].name,'Camila Actualizada');});

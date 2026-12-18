@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { ChevronRight, KeyRound, Package, RotateCcw, Settings, Sparkles, Store, Tags, UserPlus, Users, Wallet } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, KeyRound, Lightbulb, Link2, Package, RotateCcw, Settings, Sparkles, Store, Tags, TrendingUp, Truck, UserPlus, Users, Wallet } from 'lucide-react-native';
 import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -71,6 +71,10 @@ export default function MoreScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
+        <Pressable style={styles.back} onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Volver">
+          <ChevronLeft size={18} color={colors.primary} />
+          <Text style={styles.backText}>Volver</Text>
+        </Pressable>
         <SectionTitle title="Más" subtitle="Cuenta, configuración y estado de la app." />
 
         <Card style={styles.menu}>
@@ -83,6 +87,12 @@ export default function MoreScreen() {
           <Pressable style={styles.menuRow} onPress={() => router.push('/assistant')}>
             <Sparkles size={18} color={colors.primary} />
             <Text style={styles.menuLabel}>Asistente con IA</Text>
+            <ChevronRight size={16} color={colors.textMuted} />
+          </Pressable>
+          <View style={styles.divider} />
+          <Pressable style={styles.menuRow} onPress={() => router.push('/channels')}>
+            <Link2 size={18} color={colors.primary} />
+            <Text style={styles.menuLabel}>Conectar cuentas</Text>
             <ChevronRight size={16} color={colors.textMuted} />
           </Pressable>
           <View style={styles.divider} />
@@ -104,9 +114,32 @@ export default function MoreScreen() {
             <ChevronRight size={16} color={colors.textMuted} />
           </Pressable>
           <View style={styles.divider} />
+          <Pressable style={styles.menuRow} onPress={() => router.push('/suppliers')}>
+            <Truck size={18} color={colors.primary} />
+            <Text style={styles.menuLabel}>Proveedores</Text>
+            <ChevronRight size={16} color={colors.textMuted} />
+          </Pressable>
+          <View style={styles.divider} />
+          <Pressable style={styles.menuRow} onPress={() => router.push('/purchase-ideas')}>
+            <Lightbulb size={18} color={colors.primary} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.menuLabel}>Ideas de compra</Text>
+              <Text style={{ fontSize: 11, color: colors.textMuted }}>
+                Qué comprar y a qué proveedor asignarlo
+              </Text>
+            </View>
+            <ChevronRight size={16} color={colors.textMuted} />
+          </Pressable>
+          <View style={styles.divider} />
           <Pressable style={styles.menuRow} onPress={() => router.push('/cash')}>
             <Wallet size={18} color={colors.primary} />
-            <Text style={styles.menuLabel}>Caja chica</Text>
+            <Text style={styles.menuLabel}>Caja del negocio</Text>
+            <ChevronRight size={16} color={colors.textMuted} />
+          </Pressable>
+          <View style={styles.divider} />
+          <Pressable style={styles.menuRow} onPress={() => router.push('/sales')}>
+            <TrendingUp size={18} color={colors.primary} />
+            <Text style={styles.menuLabel}>Ventas por día</Text>
             <ChevronRight size={16} color={colors.textMuted} />
           </Pressable>
           <View style={styles.divider} />
@@ -233,6 +266,8 @@ export default function MoreScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
+  back: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4 },
+  backText: { color: colors.primary, fontWeight: '600', fontSize: 14 },
   card: { gap: 4 },
   menu: { paddingVertical: spacing.sm, gap: 0 },
   menuRow: {

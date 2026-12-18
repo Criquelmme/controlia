@@ -105,7 +105,7 @@ Incluye:
 - Precios masivos por margen sobre costo o sobre venta, con redondeos e historial.
 - Proveedores y tiendas con geolocalización: GPS, coordenadas manuales, enlace a Maps y distancia.
 - Pedidos con entrega parcial, pago, cancelación e historial.
-- Caja chica: fondo inicial, ingresos, compras/gastos extra y retiros, con saldo propio independiente de las ventas.
+- Caja del negocio: aportes, entradas, compras/gastos y retiros, con saldo propio independiente de las ventas.
 - Caché de lectura del último snapshot sincronizado.
 - Asistente con IA usando la API key del proveedor; guardada en SecureStore y nunca persistida en la API.
 - Fotos de productos/proveedores: se guardan SIEMPRE localmente (archivo + base64) y se sincronizan al servidor SOLO con licencia activa.

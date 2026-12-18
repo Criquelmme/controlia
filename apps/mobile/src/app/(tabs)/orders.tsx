@@ -1,4 +1,4 @@
-import { missing, type Order } from '@controlia/domain';
+import { isDirectSale, missing, type Order } from '@controlia/domain';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { ChevronRight, Plus } from 'lucide-react-native';
@@ -18,6 +18,7 @@ import {
   Card,
   Chip,
   EmptyState,
+  ListTotal,
   orderStatusInfo,
   paymentStatusInfo,
   SectionTitle,
@@ -25,6 +26,7 @@ import {
 import { getShop } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatDate, money } from '@/lib/format';
+import { SellFab } from '@/components/SellFab';
 import { colors, radius, spacing } from '@/theme';
 
 type Filter = 'all' | 'pending' | 'ready' | 'missing' | 'delivered';
@@ -64,6 +66,13 @@ export default function OrdersScreen() {
       .sort((a, b) => b.number - a.number);
   }, [shop, search, filter]);
 
+  const countedOrders = useMemo(
+    () => orders.filter((order) => order.status !== 'cancelled'),
+    [orders],
+  );
+  const ordersTotal = countedOrders.reduce((sum, order) => sum + order.total, 0);
+  const cancelledCount = orders.length - countedOrders.length;
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -99,7 +108,15 @@ export default function OrdersScreen() {
         </ScrollView>
 
         {orders.length ? (
-          <View style={styles.list}>
+          <>
+            <ListTotal
+              label="Total de pedidos"
+              value={money(ordersTotal)}
+              note={`${countedOrders.length} ${countedOrders.length === 1 ? 'pedido' : 'pedidos'}${
+                cancelledCount ? ` · ${cancelledCount} cancelados no incluidos` : ''
+              }`}
+            />
+            <View style={styles.list}>
             {orders.map((order) => (
               <OrderCard
                 key={order.id}
@@ -111,7 +128,8 @@ export default function OrdersScreen() {
                 onPress={() => router.push(`/order/${order.id}`)}
               />
             ))}
-          </View>
+            </View>
+          </>
         ) : query.isLoading ? (
           <EmptyState title="Cargando pedidos…" text="Un momento." />
         ) : (
@@ -136,6 +154,7 @@ export default function OrdersScreen() {
           <Text style={styles.addText}>Crear pedido</Text>
         </Pressable>
       </ScrollView>
+      <SellFab />
     </SafeAreaView>
   );
 }
@@ -151,14 +170,21 @@ function OrderCard({
 }) {
   const status = orderStatusInfo(order);
   const payment = paymentStatusInfo(order);
+  const directSale = isDirectSale(order);
   return (
     <Pressable onPress={onPress} accessibilityRole="button">
       <Card style={styles.card}>
         <View style={styles.row}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.client}>{clientName}</Text>
+            <Text style={styles.client}>
+              {directSale
+                ? `Venta #${String(order.number).padStart(4, '0')}`
+                : clientName}
+            </Text>
             <Text style={styles.meta}>
-              #{String(order.number).padStart(4, '0')} · {formatDate(order.createdAt)}
+              {directSale
+                ? formatDate(order.paidAt ?? order.createdAt)
+                : `#${String(order.number).padStart(4, '0')} · ${formatDate(order.createdAt)}`}
             </Text>
           </View>
           <Text style={styles.total}>{money(order.total)}</Text>

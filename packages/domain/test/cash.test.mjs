@@ -19,7 +19,7 @@ function setup() {
   return { run, get state() { return state; } };
 }
 
-test('registra fondo inicial y egresos, y calcula el saldo', () => {
+test('registra aporte y salidas, y calcula el saldo', () => {
   const x = setup();
   x.run('cash.move', { type: 'in', category: 'initial', amount: 20000, note: 'Para empezar a vender' });
   x.run('cash.move', { type: 'out', category: 'purchase', amount: 3500, note: 'Bolsas' });
@@ -31,7 +31,7 @@ test('registra fondo inicial y egresos, y calcula el saldo', () => {
   assert.equal(summary.balance, 15000);
   assert.equal(summary.movements.length, 3);
   const expense = summary.movements.find((item) => item.category === 'expense');
-  assert.equal(cashCategoryLabel(expense.category), 'Gasto extra');
+  assert.equal(cashCategoryLabel(expense.category), 'Gasto del negocio');
 });
 
 test('permite saldo negativo', () => {
@@ -68,7 +68,7 @@ test('valida monto, tipo y categoría', () => {
   );
   assert.throws(
     () => x.run('cash.move', { type: 'otro', category: 'other_in', amount: 100 }),
-    /ingreso o egreso/,
+    /entrada o salida/,
   );
   assert.throws(
     () => x.run('cash.move', { type: 'in', category: 'purchase', amount: 100 }),
@@ -96,7 +96,7 @@ test('anular un movimiento lo saca del saldo pero conserva el registro', () => {
   assert.throws(() => x.run('cash.void', { movementId: 'no-existe' }), /no existe/);
 });
 
-test('las ventas no afectan la caja chica', () => {
+test('las ventas no afectan la caja del negocio', () => {
   const x = setup();
   x.run('variant.create', {
     name: 'Polera',
@@ -105,6 +105,7 @@ test('las ventas no afectan la caja chica', () => {
     stock: 5,
   });
   const variantId = x.state.variants[0].id;
+  x.run('cash.open', {});
   x.run('sale.create', { lines: [{ variantId, quantity: 1 }], method: 'cash' });
   x.run('cash.move', { type: 'in', category: 'initial', amount: 20000 });
 

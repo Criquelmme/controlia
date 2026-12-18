@@ -1,4 +1,12 @@
-import { today, missing, reserved, type Shop } from '@controlia/domain';
+import {
+  cashSessionSummary,
+  isDirectSale,
+  missing,
+  openCashSession,
+  reserved,
+  today,
+  type Shop,
+} from '@controlia/domain';
 import { useQuery } from '@tanstack/react-query';
 import { useNetInfo } from '@react-native-community/netinfo';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -9,6 +17,8 @@ import {
   PackageX,
   Plus,
   ShoppingBag,
+  TrendingUp,
+  UserRound,
   Wallet,
 } from 'lucide-react-native';
 import {
@@ -25,6 +35,7 @@ import {
   Badge,
   Card,
   EmptyState,
+  ListTotal,
   Metric,
   OfflineBanner,
   orderStatusInfo,
@@ -34,6 +45,7 @@ import {
 import { getShop } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatDate, formatDateTime, money } from '@/lib/format';
+import { SellFab } from '@/components/SellFab';
 import { colors, gradient, radius, spacing } from '@/theme';
 
 export default function DashboardScreen() {
@@ -63,6 +75,22 @@ export default function DashboardScreen() {
       (sum, variant) => sum + Math.max(0, variant.stock - reserved(shop, variant.id)),
       0,
     ) ?? 0;
+  const openSession = shop ? openCashSession(shop) : undefined;
+  const currentSummary =
+    shop && openSession ? cashSessionSummary(shop, openSession) : null;
+  const allOrders = shop?.orders ?? [];
+  // Las ventas de "Vender" se guardan como pedidos entregados y pagados, pero
+  // para el usuario son ventas directas, no pedidos con cliente.
+  const directSales = allOrders
+    .filter((order) => isDirectSale(order) && order.status !== 'cancelled')
+    .sort((a, b) => b.number - a.number);
+  const customerOrders = allOrders
+    .filter((order) => !isDirectSale(order) && order.status !== 'cancelled')
+    .sort((a, b) => b.number - a.number);
+  const directSalesTotal = directSales.reduce((sum, order) => sum + order.total, 0);
+  const customerOrdersTotal = customerOrders.reduce((sum, order) => sum + order.total, 0);
+  const paymentMethodLabel = (method?: string) =>
+    method === 'debit' ? 'Débito' : method === 'transfer' ? 'Transferencia' : 'Efectivo';
 
   const dateLabel = new Intl.DateTimeFormat('es-CL', {
     weekday: 'long',
@@ -85,6 +113,22 @@ export default function DashboardScreen() {
             tintColor={colors.primary}
           />
         }>
+        <View style={styles.topBar}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.topBarTitle} numberOfLines={1}>
+              {businessName ?? 'Controlia'}
+            </Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Abrir menú"
+            onPress={() => router.push('/more')}
+            hitSlop={8}
+            style={styles.menuButton}>
+            <UserRound size={20} color={colors.primary} />
+          </Pressable>
+        </View>
+
         <LinearGradient
           colors={gradient.hero}
           start={{ x: 0, y: 0 }}
@@ -132,6 +176,38 @@ export default function DashboardScreen() {
           />
         ) : (
           <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                openSession && currentSummary
+                  ? `Vendido en esta caja: ${money(currentSummary.total)}. Ver detalle en Caja`
+                  : 'Caja cerrada. Abrir caja'
+              }
+              onPress={() => router.push(openSession ? '/cash' : '/cash/open')}>
+              <Card style={[styles.soldCard, !openSession && styles.soldCardClosed]}>
+                <View style={styles.soldInfo}>
+                  <Text style={[styles.soldLabel, !openSession && styles.soldLabelClosed]}>
+                    {openSession ? 'Vendido en esta caja' : 'Caja cerrada'}
+                  </Text>
+                  <Text style={styles.soldValue}>
+                    {money(currentSummary?.total ?? 0)}
+                  </Text>
+                  <Text style={styles.soldNote}>
+                    {openSession && currentSummary
+                      ? `${currentSummary.count} ${currentSummary.count === 1 ? 'venta' : 'ventas'} · abierta ${formatDateTime(openSession.openedAt)} · toca para ver Caja`
+                      : 'Abre una caja para empezar a vender'}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.soldIcon,
+                    !openSession && styles.soldIconClosed,
+                  ]}>
+                  <TrendingUp size={22} color={openSession ? colors.green : colors.amber} />
+                </View>
+              </Card>
+            </Pressable>
+
             <View style={styles.metrics}>
               <Metric
                 label="Por cobrar"
@@ -170,49 +246,103 @@ export default function DashboardScreen() {
             ) : null}
 
             <SectionTitle
-              title="Últimos pedidos"
-              subtitle="Una mirada a tus ventas más recientes."
+              title="Últimas ventas"
+              subtitle="Ventas directas registradas desde Vender."
             />
-            {shop && shop.orders.length ? (
+            {directSales.length ? (
               <View style={styles.list}>
-                {[...shop.orders]
-                  .sort((a, b) => b.number - a.number)
-                  .slice(0, 5)
-                  .map((order) => {
-                    const client = shop.clients.find((item) => item.id === order.clientId);
-                    const status = orderStatusInfo(order);
-                    const payment = paymentStatusInfo(order);
-                    return (
-                      <Pressable
-                        key={order.id}
-                        accessibilityRole="button"
-                        onPress={() => router.push(`/order/${order.id}`)}>
-                        <Card style={styles.orderCard}>
-                          <View style={{ flex: 1 }}>
-                            <Text style={styles.orderClient}>
-                              {client?.name ?? 'Cliente'}
-                            </Text>
-                            <Text style={styles.orderMeta}>
-                              #{String(order.number).padStart(4, '0')} ·{' '}
-                              {formatDate(order.createdAt)}
-                            </Text>
-                            <View style={styles.orderBadges}>
-                              <Badge label={status.label} tone={status.tone} />
-                              {payment ? (
-                                <Badge label={payment.label} tone={payment.tone} />
-                              ) : null}
-                            </View>
-                          </View>
-                          <Text style={styles.orderTotal}>{money(order.total)}</Text>
-                        </Card>
-                      </Pressable>
-                    );
-                  })}
+                <ListTotal
+                  label="Total de ventas directas"
+                  value={money(directSalesTotal)}
+                  note={`${directSales.length} ${directSales.length === 1 ? 'venta' : 'ventas'}`}
+                />
+                {directSales.slice(0, 5).map((order) => (
+                  <Pressable
+                    key={order.id}
+                    accessibilityRole="button"
+                    onPress={() => router.push(`/order/${order.id}`)}>
+                    <Card style={styles.orderCard}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.orderClient}>
+                          Venta #{String(order.number).padStart(4, '0')}
+                        </Text>
+                        <Text style={styles.orderMeta}>
+                          {formatDateTime(order.paidAt ?? order.createdAt)} ·{' '}
+                          {paymentMethodLabel(order.paymentMethod)}
+                        </Text>
+                      </View>
+                      <Text style={styles.orderTotal}>{money(order.total)}</Text>
+                    </Card>
+                  </Pressable>
+                ))}
+                {directSales.length > 5 ? (
+                  <Text style={styles.more}>
+                    Mostrando las 5 más recientes de {directSales.length}.
+                  </Text>
+                ) : null}
               </View>
             ) : (
               <EmptyState
-                title="Tu primer pedido empieza aquí"
-                text="Cuando registres una venta, podrás seguir su entrega y su pago desde la app."
+                title="Aún no registras ventas"
+                text="Cuando vendas desde Vender, aparecerán acá."
+                action={
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => router.push('/sell')}
+                    style={styles.emptyAction}>
+                    <Plus size={16} color={colors.background} />
+                    <Text style={styles.emptyActionText}>Ir a Vender</Text>
+                  </Pressable>
+                }
+              />
+            )}
+
+            <SectionTitle
+              title="Últimos pedidos"
+              subtitle="Encargos con cliente."
+            />
+            {customerOrders.length ? (
+              <View style={styles.list}>
+                <ListTotal
+                  label="Total de pedidos"
+                  value={money(customerOrdersTotal)}
+                  note={`${customerOrders.length} ${customerOrders.length === 1 ? 'pedido' : 'pedidos'}`}
+                />
+                {customerOrders.slice(0, 5).map((order) => {
+                  const client = shop?.clients.find((item) => item.id === order.clientId);
+                  const status = orderStatusInfo(order);
+                  const payment = paymentStatusInfo(order);
+                  return (
+                    <Pressable
+                      key={order.id}
+                      accessibilityRole="button"
+                      onPress={() => router.push(`/order/${order.id}`)}>
+                      <Card style={styles.orderCard}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.orderClient}>
+                            {client?.name ?? 'Cliente'}
+                          </Text>
+                          <Text style={styles.orderMeta}>
+                            #{String(order.number).padStart(4, '0')} ·{' '}
+                            {formatDate(order.createdAt)}
+                          </Text>
+                          <View style={styles.orderBadges}>
+                            <Badge label={status.label} tone={status.tone} />
+                            {payment ? (
+                              <Badge label={payment.label} tone={payment.tone} />
+                            ) : null}
+                          </View>
+                        </View>
+                        <Text style={styles.orderTotal}>{money(order.total)}</Text>
+                      </Card>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : (
+              <EmptyState
+                title="Sin pedidos por ahora"
+                text="Cuando crees un pedido con un cliente, podrás seguir su entrega y su pago desde aquí."
                 action={
                   <Pressable
                     accessibilityRole="button"
@@ -233,13 +363,18 @@ export default function DashboardScreen() {
                 value={String(shop?.clients.length ?? 0)}
               />
               <SummaryRow
+                label="Ventas directas"
+                value={String(directSales.length)}
+              />
+              <SummaryRow
                 label="Pedidos entregados"
-                value={String(shop?.orders.filter((order) => order.status === 'delivered').length ?? 0)}
+                value={String(customerOrders.filter((order) => order.status === 'delivered').length)}
               />
             </Card>
           </>
         )}
       </ScrollView>
+      <SellFab />
     </SafeAreaView>
   );
 }
@@ -256,6 +391,20 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   content: { padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.xxl },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  topBarTitle: { fontSize: 16, fontWeight: '700', color: colors.text, flexShrink: 1 },
+  menuButton: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   hero: {
     borderRadius: 24,
     padding: spacing.xl,
@@ -303,6 +452,39 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   heroSecondaryText: { color: colors.white, fontWeight: '700', fontSize: 14 },
+  soldCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primaryDark,
+  },
+  soldInfo: { flex: 1, gap: 2 },
+  soldCardClosed: { backgroundColor: colors.amberSoft, borderColor: colors.amber },
+  soldLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.green,
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+  },
+  soldLabelClosed: { color: colors.amber },
+  soldValue: {
+    fontSize: 34,
+    fontWeight: '800',
+    color: colors.text,
+    letterSpacing: -0.8,
+  },
+  soldNote: { fontSize: 12, color: colors.textMuted },
+  soldIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.pill,
+    backgroundColor: colors.greenSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  soldIconClosed: { backgroundColor: colors.amberSoft },
   loading: {
     alignItems: 'center',
     gap: spacing.sm,
@@ -341,6 +523,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
   },
   emptyActionText: { color: colors.background, fontWeight: '700', fontSize: 14 },
+  more: { fontSize: 12, color: colors.textMuted, textAlign: 'center' },
   summaryCard: { gap: spacing.sm },
   summaryRow: {
     flexDirection: 'row',

@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, EmptyState, SectionTitle } from '@/components/ui';
+import { Button, Card, EmptyState, ListTotal, SectionTitle } from '@/components/ui';
 import { getShop } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { money } from '@/lib/format';
@@ -39,6 +39,21 @@ export default function ClientsScreen() {
     );
   }, [shop, search]);
 
+  const clientSummaries = useMemo(
+    () =>
+      clients.map((client) => {
+        const orders = (shop?.orders ?? []).filter(
+          (order) => order.clientId === client.id && order.status !== 'cancelled',
+        );
+        const pending = orders
+          .filter((order) => !order.paidAt)
+          .reduce((sum, order) => sum + order.total, 0);
+        return { client, orderCount: orders.length, pending };
+      }),
+    [clients, shop],
+  );
+  const pendingTotal = clientSummaries.reduce((sum, item) => sum + item.pending, 0);
+
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -60,14 +75,14 @@ export default function ClientsScreen() {
         />
 
         {clients.length ? (
-          <View style={styles.list}>
-            {clients.map((client) => {
-              const orders = (shop?.orders ?? []).filter(
-                (order) => order.clientId === client.id && order.status !== 'cancelled',
-              );
-              const pending = orders
-                .filter((order) => !order.paidAt)
-                .reduce((sum, order) => sum + order.total, 0);
+          <>
+            <ListTotal
+              label="Total por cobrar"
+              value={money(pendingTotal)}
+              note={`${clients.length} ${clients.length === 1 ? 'cliente' : 'clientes'}`}
+            />
+            <View style={styles.list}>
+            {clientSummaries.map(({ client, orderCount, pending }) => {
               return (
                 <Pressable
                   key={client.id}
@@ -90,7 +105,7 @@ export default function ClientsScreen() {
                         </Text>
                       </View>
                       <View style={{ alignItems: 'flex-end' }}>
-                        <Text style={styles.orders}>{orders.length} pedidos</Text>
+                        <Text style={styles.orders}>{orderCount} pedidos</Text>
                         <Text style={styles.pending}>{money(pending)}</Text>
                       </View>
                     </View>
@@ -98,7 +113,8 @@ export default function ClientsScreen() {
                 </Pressable>
               );
             })}
-          </View>
+            </View>
+          </>
         ) : query.isLoading ? (
           <EmptyState title="Cargando clientes…" text="Un momento." />
         ) : (

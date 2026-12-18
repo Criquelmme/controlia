@@ -59,7 +59,7 @@ export default function CashMoveScreen() {
         throw new Error('Ingresa un monto mayor que cero.');
       }
       if (type === 'out' && !note.trim()) {
-        throw new Error('Escribe una descripción para el egreso.');
+        throw new Error('Escribe una descripción para la salida.');
       }
       return sendCommand(token, {
         id: Crypto.randomUUID(),
@@ -97,7 +97,7 @@ export default function CashMoveScreen() {
             </Pressable>
             <Text style={styles.heading}>Nuevo movimiento</Text>
             <Text style={styles.subtitle}>
-              Registra dinero que entra o sale de la caja chica.
+              Registra dinero que entra o sale de la caja del negocio.
             </Text>
           </View>
 
@@ -105,8 +105,8 @@ export default function CashMoveScreen() {
             <Text style={styles.smallLabel}>Tipo</Text>
             <Segmented
               options={[
-                { value: 'in', label: 'Ingreso' },
-                { value: 'out', label: 'Egreso' },
+                { value: 'in', label: 'Entrada' },
+                { value: 'out', label: 'Salida' },
               ]}
               value={type}
               onChange={changeType}
@@ -138,7 +138,7 @@ export default function CashMoveScreen() {
               value={note}
               onChangeText={setNote}
               placeholder={
-                type === 'out' ? 'Ej: bolsas, hielo, movilización' : 'Ej: fondo para empezar a vender'
+                type === 'out' ? 'Ej: bolsas, hielo, movilización' : 'Ej: aporte para iniciar las ventas'
               }
               inputStyle={styles.noteInput}
               multiline

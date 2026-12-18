@@ -82,6 +82,11 @@ function Gate() {
       />
       <Stack.Screen name="client/index" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="user/index" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="purchase-ideas/index" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen
+        name="purchase-ideas/edit"
+        options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+      />
       <Stack.Screen name="supply/index" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen
         name="supply/new"
@@ -97,7 +102,18 @@ function Gate() {
       />
       <Stack.Screen name="reset" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="cash" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen
+        name="cash/open"
+        options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+      />
+      <Stack.Screen
+        name="cash/close"
+        options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+      />
+      <Stack.Screen name="sales/index" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="sales/day" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="settings" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="channels" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen
         name="client/edit"
         options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
