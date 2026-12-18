@@ -122,9 +122,14 @@ El script `scripts/dev-expo-tunnel.mjs`:
    que tiene prioridad sobre `.env` y no se versiona.
 3. Arranca Expo con `--tunnel ngrok` (no requiere cuenta Expo); el QR del
    túnel permite abrir la app con Expo Go desde cualquier red.
+4. Mantiene actualizadas las rutas efímeras: un watcher revisa el túnel de la
+   API y el de ngrok cada pocos segundos, reescribe `apps/mobile/.env.local`
+   si cambia la API y guarda el estado actual en `dev-urls.json` (ignorado por
+   git), que siempre contiene `api`, `swagger`, `expoGo`, `web` y `updatedAt`.
 
-Al salir con `Ctrl+C` se detienen la API, el túnel y Expo. Las URL de
-`trycloudflare.com` y del túnel de Expo son efímeras: cambian en cada ejecución.
+Al salir con `Ctrl+C` se detienen la API, el túnel y Expo, y `dev-urls.json`
+queda con `"active": false`. Las URL de `trycloudflare.com` y del túnel de
+Expo son efímeras: cambian en cada ejecución.
 
 ## Verificación
 

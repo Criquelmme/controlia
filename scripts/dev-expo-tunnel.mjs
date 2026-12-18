@@ -28,6 +28,13 @@ const log = (tag, msg) => console.log(`${COLORS[tag] ?? COLORS.sys}[${tag}]${RES
 const children = [];
 let shuttingDown = false;
 
+const ENV_LOCAL_FILE = path.join(root, 'apps', 'mobile', '.env.local');
+const URLS_FILE = path.join(root, 'dev-urls.json');
+
+// Última URL conocida de cada túnel. Los túneles son efímeros: cambian al
+// reiniciar, así que el watcher mantiene los archivos y la consola al día.
+const state = { apiTunnel: null, expoTunnel: null, active: false };
+
 function pipeLines(stream, tag, onLine) {
   let buf = '';
   stream.setEncoding('utf8');
@@ -66,6 +73,12 @@ function killTree(child) {
 function shutdown(code = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
+  state.active = false;
+  try {
+    persistUrls();
+  } catch {
+    // sin rutas que guardar
+  }
   log('sys', 'Deteniendo API, túnel y Expo...');
   for (const { child } of children.reverse()) killTree(child);
   setTimeout(() => process.exit(code), 300).unref();
@@ -78,6 +91,64 @@ process.on('exit', () => {
 });
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function currentUrls() {
+  return {
+    active: state.active,
+    api: state.apiTunnel ? `${state.apiTunnel}/v1` : null,
+    swagger: state.apiTunnel ? `${state.apiTunnel}/v1/docs` : null,
+    expoGo: state.expoTunnel ? `exp://${state.expoTunnel}` : null,
+    web: state.expoTunnel ? `https://${state.expoTunnel}` : null,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+// Fuente única de las rutas efímeras para consultar desde la app, scripts o el chat.
+function persistUrls() {
+  writeFileSync(URLS_FILE, `${JSON.stringify(currentUrls(), null, 2)}\n`, 'utf8');
+}
+
+function updateApiUrl(url) {
+  if (!url || url === state.apiTunnel) return;
+  const first = !state.apiTunnel;
+  state.apiTunnel = url;
+  // .env.local tiene prioridad sobre .env en Expo y está ignorado por git.
+  writeFileSync(
+    ENV_LOCAL_FILE,
+    `# Generado por npm run dev:tunnel. Se sobrescribe en cada ejecución.\nEXPO_PUBLIC_API_URL=${url}/v1\n`,
+    'utf8',
+  );
+  persistUrls();
+  if (first) {
+    log('tunnel', `API pública: ${url}/v1`);
+  } else {
+    log('tunnel', `API pública actualizada: ${url}/v1`);
+    log('sys', 'apps/mobile/.env.local actualizado; reinicia Expo si la app ya estaba abierta.');
+  }
+}
+
+function updateExpoHost(host) {
+  if (!host || host === state.expoTunnel) return;
+  const first = !state.expoTunnel;
+  state.expoTunnel = host;
+  persistUrls();
+  log('expo', `${first ? 'Expo Go' : 'Expo Go actualizado'}: exp://${host}`);
+  log('expo', `Web: ${first ? '     ' : '       '} https://${host}`);
+}
+
+function printUrls() {
+  const urls = currentUrls();
+  console.log('');
+  console.log(`${COLORS.sys}========== Controlia (acceso externo) ==========${RESET}`);
+  console.log(`API local:    http://127.0.0.1:3001/v1`);
+  if (urls.api) console.log(`API pública:  ${urls.api}`);
+  if (urls.swagger) console.log(`Swagger:      ${urls.swagger}`);
+  if (urls.expoGo) console.log(`Expo Go:      ${urls.expoGo}`);
+  if (urls.web) console.log(`Web:          ${urls.web}`);
+  console.log(`Rutas en:     ${URLS_FILE}`);
+  console.log(`${COLORS.sys}===============================================${RESET}`);
+  console.log('');
+}
 
 async function apiIsUp() {
   try {
@@ -132,11 +203,15 @@ function startApiTunnel() {
     );
 
     const onLine = (line) => {
-      if (resolved) return;
       const match = line.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
       if (match) {
-        resolved = true;
-        resolve(match[0]);
+        if (!resolved) {
+          resolved = true;
+          resolve(match[0]);
+        } else {
+          // cloudflared puede reconectar y entregar una URL nueva.
+          updateApiUrl(match[0]);
+        }
         return;
       }
       if (/ERR|failed|error/i.test(line)) log('tunnel', line.trim());
@@ -164,27 +239,38 @@ function startApiTunnel() {
   });
 }
 
-// Lee la URL pública del túnel de Expo desde la API local de ngrok (best effort).
-async function printExpoTunnelUrl() {
-  const deadline = Date.now() + 60_000;
-  while (Date.now() < deadline && !shuttingDown) {
+// Lee la URL pública del túnel de Expo desde la API local de ngrok.
+// Si ngrok reconecta con otro host, el watcher actualiza archivos y consola.
+const NGROK_API_PORTS = [4040, 4041, 4042];
+
+async function findExpoTunnelHost() {
+  for (const port of NGROK_API_PORTS) {
     try {
-      const res = await fetch('http://127.0.0.1:4040/api/tunnels');
-      if (res.ok) {
-        const data = await res.json();
-        const tunnel = (data.tunnels ?? []).find((t) => String(t.config?.addr ?? '').endsWith(':8081'));
-        if (tunnel?.public_url) {
-          const host = tunnel.public_url.replace(/^https?:\/\//, '');
-          log('expo', `Expo Go: exp://${host}`);
-          log('expo', `Web:     https://${host}`);
-          return;
-        }
-      }
+      const res = await fetch(`http://127.0.0.1:${port}/api/tunnels`);
+      if (!res.ok) continue;
+      const data = await res.json();
+      const tunnel = (data.tunnels ?? []).find(
+        (t) => String(t.config?.addr ?? '').endsWith(':8081') && t.public_url,
+      );
+      if (tunnel) return tunnel.public_url.replace(/^https?:\/\//, '');
     } catch {
-      // ngrok aún no expone su API local; se reintenta
+      // ngrok aún no expone su API local en este puerto
     }
-    await sleep(1000);
   }
+  return null;
+}
+
+function startUrlWatcher() {
+  const tick = async () => {
+    if (shuttingDown) return;
+    const host = await findExpoTunnelHost();
+    if (host && host !== state.expoTunnel) {
+      updateExpoHost(host);
+      printUrls();
+    }
+  };
+  void tick();
+  setInterval(tick, 3000).unref();
 }
 
 function startExpo() {
@@ -227,29 +313,22 @@ async function main() {
 
   log('sys', 'Abriendo túnel de Cloudflare para la API...');
   const apiTunnel = await startApiTunnel();
-  const apiPublicUrl = `${apiTunnel}/v1`;
-  log('tunnel', `API pública: ${apiPublicUrl}`);
-
-  // .env.local tiene prioridad sobre .env en Expo y está ignorado por git.
-  writeFileSync(
-    path.join(root, 'apps/mobile', '.env.local'),
-    `# Generado por npm run dev:tunnel. Se sobrescribe en cada ejecución.\nEXPO_PUBLIC_API_URL=${apiPublicUrl}\n`,
-    'utf8',
-  );
-  log('sys', 'apps/mobile/.env.local actualizado con EXPO_PUBLIC_API_URL');
+  state.active = true;
+  updateApiUrl(apiTunnel);
+  log('sys', 'apps/mobile/.env.local y dev-urls.json actualizados');
 
   console.log('');
   console.log(`${COLORS.sys}========== Controlia (acceso externo) ==========${RESET}`);
   console.log(`API local:    http://127.0.0.1:3001/v1`);
-  console.log(`API pública:  ${apiPublicUrl}`);
+  console.log(`API pública:  ${apiTunnel}/v1`);
   console.log(`Swagger:      ${apiTunnel}/v1/docs`);
-  console.log(`Expo:         escanea el QR del túnel (ngrok) con Expo Go`);
+  console.log(`Rutas en:     ${URLS_FILE}`);
   console.log(`${COLORS.sys}===============================================${RESET}`);
   console.log('');
 
   log('sys', 'Iniciando Expo con túnel...');
   startExpo();
-  void printExpoTunnelUrl();
+  startUrlWatcher();
 }
 
 main().catch((err) => {
