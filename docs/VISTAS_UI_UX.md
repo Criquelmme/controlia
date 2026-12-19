@@ -1122,6 +1122,16 @@ Skeletons no usados.
   por proveedor (OpenAI gpt-4.1-mini/4.1/4o-mini visión; OpenRouter…; Groq
   llama-3.3-70b/3.1-8b; DeepSeek; Mistral + pixtral; Together…).
 
+### 11.4 Publicaciones de RRSS — `/posts` (`app/posts/index.tsx`) y `/posts/edit` (`app/posts/edit.tsx`)
+
+- **Acceso:** ítem "Publicaciones" en el menú (sección Redes sociales), ruta apilada `/posts`; edición en modal `/posts/edit` (`?id=` para editar).
+- **Lista:** `SectionTitle` "Publicaciones"; botón **"Nueva publicación"**; tarjetas ordenadas por `orderedPosts` (fecha, posición manual, creación, id) con miniatura desde la imagen base64 (o placeholder), badge de fecha, badge "Análisis IA" si existe `post.ai`, texto (máx. 3 líneas) y acciones **Subir** / **Bajar** (habilitadas solo si hay otra publicación del mismo día en esa dirección) y **Editar**. Estado vacío con CTA "Crear primera publicación". Error al mover → Alert.
+- **Editar:**
+  - **Imagen:** preview o placeholder; **"Tomar foto"** / **"Elegir imagen"** capturan y comprimen a JPEG 1024 px (~0.6) como data URL base64 sin usar la tabla `photos`; **"Quitar imagen"**. La imagen se guarda en `post.image` dentro del documento `Shop`. Al subir una imagen se lanza automáticamente `runAnalysis` con esa imagen (se limpia el análisis anterior) para sugerir el texto y las mejoras; mientras analiza, los botones de imagen quedan deshabilitados.
+  - **Texto** multiline (`maxLength 2200`) y **`DateField`** "Fecha de publicación".
+  - **Análisis con IA:** botón **"Analizar con IA"**; requiere conexión, licencia activa y API key configurada en Asistente (`assistantPostReview`, timeout 90 s). Analiza la imagen, el texto y la fecha para proponer texto y mejoras para RRSS según la imagen; también funciona solo con imagen. Alertas: "Sin conexión"; "Requiere licencia" → **"Ver licencia"** (`/more`); "Falta configurar la IA" → **"Ir a Asistente"** (`/assistant`). Resultado con badge de confianza, resumen, texto sugerido, mejoras recomendadas, hashtags, comentario de imagen, fecha recomendada, orden/momento y advertencias; acciones **"Aplicar sugerencias"** (aplica texto sugerido + hashtags y fecha recomendada si existe) y **"Descartar análisis"**.
+  - **Guardar publicación** (`post.save`, cierra el modal) y **Eliminar publicación** con confirmación (`post.remove`). Errores → Alert. El servidor no persiste la imagen ni el resultado del análisis; las sugerencias aplicadas/guardadas quedan en `post.ai`.
+
 ---
 
 ## 12. Estados transversales relevantes para UI/UX
@@ -1294,6 +1304,8 @@ apps/mobile/src/app/
   supply/receive.tsx          # /supply/receive modal (id)
   user/index.tsx              # /user
   assistant/index.tsx         # /assistant (chat + AssistantSetup + model Modal)
+  posts/index.tsx             # /posts (lista de publicaciones)
+  posts/edit.tsx              # /posts/edit modal (?id=)
 apps/mobile/src/components/
   ui.tsx                      # Card, SectionTitle, Button, Field, Badge, Metric,
                               # EmptyState, Chip, Segmented, OfflineBanner

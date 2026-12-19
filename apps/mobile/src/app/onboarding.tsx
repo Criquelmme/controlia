@@ -578,7 +578,7 @@ function PremiumSlide({
         <Lock size={18} color={colors.amber} />
         <Text style={styles.lockedText}>
           Esta función se activa con una licencia. Podrás habilitarla cuando
-          quieras desde Más → Sincronización.
+          quieras desde Menú → Licencia y cuenta.
         </Text>
       </Card>
       <View style={styles.storeHint}>

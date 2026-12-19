@@ -96,10 +96,6 @@ function Gate() {
         name="supply/receive"
         options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
       />
-      <Stack.Screen
-        name="assistant/index"
-        options={{ animation: 'slide_from_right' }}
-      />
       <Stack.Screen name="reset" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="cash" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen
@@ -114,6 +110,11 @@ function Gate() {
       <Stack.Screen name="sales/day" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="settings" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="channels" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="posts/index" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen
+        name="posts/edit"
+        options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+      />
       <Stack.Screen
         name="client/edit"
         options={{ presentation: 'modal', animation: 'slide_from_bottom' }}

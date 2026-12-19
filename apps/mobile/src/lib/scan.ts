@@ -9,36 +9,17 @@ export type { PhotoKind };
 
 const MAX_WIDTH = 1024;
 const MAX_BASE64_CHARS = 7_000_000;
+/** Límite para imágenes que viajan dentro de la publicación (comando + sync). */
+const MAX_POST_BASE64_CHARS = 2_500_000;
 
-export type CapturedPhoto = {
-  id: string;
-  kind: PhotoKind;
-  owner: string;
-  /** Ruta persistente local de la imagen (file://…). null si no se pudo escribir. */
-  localUri: string | null;
-  /** JPEG en base64 sin prefijo. */
+type ProcessedImage = {
+  uri: string;
   base64: string;
-  /** data URL lista para el endpoint de visión. */
-  dataUrl: string;
-  mimeType: 'image/jpeg';
   width: number;
   height: number;
 };
 
-/**
- * Pide una foto (cámara o galería), la reduce a ~1024 px de ancho, la convierte
- * a JPEG en base64 y SIEMPRE la guarda localmente:
- *  - copia persistente del archivo en el directorio de documentos;
- *  - registro con el contenido en base64 en la base SQLite local.
- *
- * El guardado local no depende de licencia ni de que el escaneo IA funcione.
- */
-export async function capturePhoto(
-  source: PhotoSource,
-  kind: PhotoKind,
-  owner: string,
-  entityId: string | null = null,
-): Promise<CapturedPhoto | null> {
+async function pickResizedImage(source: PhotoSource): Promise<ProcessedImage | null> {
   if (source === 'camera') {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
     if (!permission.granted) {
@@ -74,7 +55,47 @@ export async function capturePhoto(
   );
 
   if (!resized.base64) throw new Error('No pudimos procesar la imagen.');
-  if (resized.base64.length > MAX_BASE64_CHARS) {
+  return {
+    uri: resized.uri,
+    base64: resized.base64,
+    width: resized.width,
+    height: resized.height,
+  };
+}
+
+export type CapturedPhoto = {
+  id: string;
+  kind: PhotoKind;
+  owner: string;
+  /** Ruta persistente local de la imagen (file://…). null si no se pudo escribir. */
+  localUri: string | null;
+  /** JPEG en base64 sin prefijo. */
+  base64: string;
+  /** data URL lista para el endpoint de visión. */
+  dataUrl: string;
+  mimeType: 'image/jpeg';
+  width: number;
+  height: number;
+};
+
+/**
+ * Pide una foto (cámara o galería), la reduce a ~1024 px de ancho, la convierte
+ * a JPEG en base64 y SIEMPRE la guarda localmente:
+ *  - copia persistente del archivo en el directorio de documentos;
+ *  - registro con el contenido en base64 en la base SQLite local.
+ *
+ * El guardado local no depende de licencia ni de que el escaneo IA funcione.
+ */
+export async function capturePhoto(
+  source: PhotoSource,
+  kind: PhotoKind,
+  owner: string,
+  entityId: string | null = null,
+): Promise<CapturedPhoto | null> {
+  const picked = await pickResizedImage(source);
+  if (!picked) return null;
+
+  if (picked.base64.length > MAX_BASE64_CHARS) {
     throw new Error('La imagen es muy grande. Intenta con otra foto más cercana.');
   }
 
@@ -82,7 +103,7 @@ export async function capturePhoto(
   const createdAt = new Date().toISOString();
 
   // 1) Copia persistente del archivo (siempre que se pueda escribir).
-  const localUri = await persistPhotoFile(id, resized.uri, resized.base64);
+  const localUri = await persistPhotoFile(id, picked.uri, picked.base64);
 
   // 2) Registro local con el contenido en base64 (siempre).
   recordPhoto({
@@ -91,7 +112,7 @@ export async function capturePhoto(
     kind,
     entityId,
     localUri,
-    base64: resized.base64,
+    base64: picked.base64,
     mime: 'image/jpeg',
     createdAt,
   });
@@ -101,12 +122,26 @@ export async function capturePhoto(
     kind,
     owner,
     localUri,
-    base64: resized.base64,
-    dataUrl: `data:image/jpeg;base64,${resized.base64}`,
+    base64: picked.base64,
+    dataUrl: `data:image/jpeg;base64,${picked.base64}`,
     mimeType: 'image/jpeg',
-    width: resized.width,
-    height: resized.height,
+    width: picked.width,
+    height: picked.height,
   };
+}
+
+/**
+ * Toma o elige una imagen para una publicación de RRSS y la devuelve como data
+ * URL base64. La imagen se persiste dentro de la publicación en el documento
+ * de la tienda; no se guarda un archivo aparte.
+ */
+export async function capturePostImage(source: PhotoSource): Promise<string | null> {
+  const picked = await pickResizedImage(source);
+  if (!picked) return null;
+  if (picked.base64.length > MAX_POST_BASE64_CHARS) {
+    throw new Error('La imagen es muy grande. Intenta con otra foto.');
+  }
+  return `data:image/jpeg;base64,${picked.base64}`;
 }
 
 /**

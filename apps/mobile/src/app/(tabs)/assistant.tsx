@@ -1,12 +1,11 @@
 import { useNetInfo } from '@react-native-community/netinfo';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { ArrowUp, Check, ChevronDown, ChevronLeft, Sparkles } from 'lucide-react-native';
+import { ArrowUp, Check, ChevronDown, Sparkles } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -19,6 +18,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Card, Chip, Field, SectionTitle } from '@/components/ui';
+import { MenuButton } from '@/components/MenuDrawer';
 import {
   assistantChat,
   assistantTest,
@@ -85,7 +85,6 @@ const GREETING: AssistantMessage = {
 export default function AssistantScreen() {
   const router = useRouter();
   const net = useNetInfo();
-  const insets = useSafeAreaInsets();
   const { session } = useAuth();
   const queryClient = useQueryClient();
   const token = session?.access_token ?? '';
@@ -94,22 +93,12 @@ export default function AssistantScreen() {
   const [messages, setMessages] = useState<AssistantMessage[]>([GREETING]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
-  const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   const entitlement = useQuery({
     queryKey: ['entitlement', session?.user.id],
     queryFn: () => getEntitlement(token),
     enabled: Boolean(token),
   });
-
-  useEffect(() => {
-    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true));
-    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
 
   useEffect(() => {
     void loadAssistantConfig().then((value) => {
@@ -210,7 +199,7 @@ export default function AssistantScreen() {
             <Text style={styles.heading}>Función con licencia</Text>
             <Text style={styles.hint}>
               La IA con tu propia API key requiere una licencia activa. Actívala
-              en Más → Sincronización.
+              en Menú → Licencia y cuenta.
             </Text>
             <Button label="Ver licencia" onPress={() => router.push('/more')} />
           </Card>
@@ -222,18 +211,15 @@ export default function AssistantScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Pressable style={styles.back} onPress={() => router.back()}>
-          <ChevronLeft size={18} color={colors.primary} />
-          <Text style={styles.backText}>Más</Text>
-        </Pressable>
         <View style={styles.titleRow}>
+          <MenuButton />
           <View style={{ flex: 1 }}>
             <Text style={styles.heading}>Asistente</Text>
             <Text style={styles.subtitle}>
               {PROVIDER_LABELS[config.provider]} · {config.model}
             </Text>
           </View>
-          <Pressable onPress={() => setEditing(true)}>
+          <Pressable onPress={() => setEditing(true)} accessibilityRole="button">
             <Text style={styles.link}>Configurar</Text>
           </Pressable>
         </View>
@@ -297,11 +283,7 @@ export default function AssistantScreen() {
           ) : null}
         </ScrollView>
 
-        <View
-          style={[
-            styles.inputBar,
-            { paddingBottom: spacing.md + (keyboardOpen ? 0 : insets.bottom) },
-          ]}>
+        <View style={styles.inputBar}>
           <TextInput
             value={input}
             onChangeText={setInput}
@@ -421,7 +403,7 @@ function AssistantSetup({
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior="padding">
@@ -556,9 +538,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
   header: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, gap: spacing.sm },
-  back: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  backText: { color: colors.primary, fontWeight: '600', fontSize: 14 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   heading: { fontSize: 28, fontWeight: '800', color: colors.text, letterSpacing: -0.6 },
   subtitle: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
   link: { color: colors.primary, fontWeight: '700', fontSize: 13 },

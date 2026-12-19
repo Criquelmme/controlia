@@ -18,7 +18,8 @@ import {
   Plus,
   ShoppingBag,
   TrendingUp,
-  UserRound,
+  Truck,
+  Users,
   Wallet,
 } from 'lucide-react-native';
 import {
@@ -43,10 +44,18 @@ import {
   SectionTitle,
 } from '@/components/ui';
 import { getShop } from '@/lib/api';
+import { MenuButton } from '@/components/MenuDrawer';
 import { useAuth } from '@/lib/auth';
 import { formatDate, formatDateTime, money } from '@/lib/format';
 import { SellFab } from '@/components/SellFab';
 import { colors, gradient, radius, spacing } from '@/theme';
+
+const QUICK_LINKS = [
+  { label: 'Clientes', icon: Users, route: '/client' },
+  { label: 'Encargos', icon: Package, route: '/supply' },
+  { label: 'Proveedores', icon: Truck, route: '/suppliers' },
+  { label: 'Ventas', icon: TrendingUp, route: '/sales' },
+] as const;
 
 export default function DashboardScreen() {
   const { session } = useAuth();
@@ -114,19 +123,12 @@ export default function DashboardScreen() {
           />
         }>
         <View style={styles.topBar}>
+          <MenuButton />
           <View style={{ flex: 1 }}>
             <Text style={styles.topBarTitle} numberOfLines={1}>
               {businessName ?? 'Controlia'}
             </Text>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Abrir menú"
-            onPress={() => router.push('/more')}
-            hitSlop={8}
-            style={styles.menuButton}>
-            <UserRound size={20} color={colors.primary} />
-          </Pressable>
         </View>
 
         <LinearGradient
@@ -207,6 +209,28 @@ export default function DashboardScreen() {
                 </View>
               </Card>
             </Pressable>
+
+            <View style={styles.quickRow}>
+              {QUICK_LINKS.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <Pressable
+                    key={item.label}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Ir a ${item.label}`}
+                    onPress={() => router.push(item.route)}
+                    style={({ pressed }) => [
+                      styles.quickTile,
+                      pressed && { opacity: 0.7 },
+                    ]}>
+                    <View style={styles.quickIcon}>
+                      <Icon size={18} color={colors.primary} />
+                    </View>
+                    <Text style={styles.quickLabel}>{item.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
 
             <View style={styles.metrics}>
               <Metric
@@ -396,15 +420,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.md,
   },
-  topBarTitle: { fontSize: 16, fontWeight: '700', color: colors.text, flexShrink: 1 },
-  menuButton: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  topBarTitle: { fontSize: 18, fontWeight: '800', color: colors.text, flexShrink: 1 },
   hero: {
     borderRadius: 24,
     padding: spacing.xl,
@@ -495,6 +511,35 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.md,
+  },
+  quickRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  quickTile: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.xs,
+  },
+  quickIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.md,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.text,
+    textAlign: 'center',
   },
   updated: { fontSize: 12, color: colors.textMuted, marginTop: -4 },
   list: { gap: spacing.sm },

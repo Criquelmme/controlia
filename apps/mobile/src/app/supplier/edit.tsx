@@ -193,10 +193,10 @@ export default function SupplierEditScreen() {
     if (!(await hasEntitlement(token))) {
       Alert.alert(
         'Requiere licencia',
-        'La IA requiere una licencia activa. Actívala en Más → Sincronización. La foto ya quedó guardada localmente.',
+        'La IA requiere una licencia activa. Actívala en Menú → Licencia y cuenta. La foto ya quedó guardada localmente.',
         [
           { text: 'Cancelar', style: 'cancel' },
-          { text: 'Ir a Más', onPress: () => router.push('/more') },
+          { text: 'Ver licencia', onPress: () => router.push('/more') },
         ],
       );
       return;

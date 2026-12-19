@@ -189,6 +189,33 @@ test('isDirectSale distingue ventas de Vender de pedidos con cliente', () => {
   assert.equal(isDirectSale(order), false);
 });
 
+test('permite vender sin stock y deja el stock en negativo', () => {
+  const x = setup(0);
+  const sale = x.run('sale.create', {
+    lines: [{ variantId: x.id, quantity: 2 }],
+    method: 'cash',
+  }).orders[0];
+  assert.equal(sale.status, 'delivered');
+  assert.equal(sale.lines[0].delivered, 2);
+  assert.equal(x.state.variants[0].stock, -2);
+  const last = x.state.movements.at(-1);
+  assert.equal(last.delta, -2);
+  assert.match(last.reason, /Venta #/);
+});
+
+test('agregar stock después de vender sin stock recupera las existencias', () => {
+  const x = setup(0);
+  x.run('sale.create', { lines: [{ variantId: x.id, quantity: 2 }], method: 'cash' });
+  x.run('stock.adjust', { variantId: x.id, delta: 1, reason: 'Reposición' });
+  assert.equal(x.state.variants[0].stock, -1);
+  x.run('stock.adjust', { variantId: x.id, delta: 3, reason: 'Reposición' });
+  assert.equal(x.state.variants[0].stock, 2);
+  assert.throws(
+    () => x.run('stock.adjust', { variantId: x.id, delta: -3, reason: 'Error' }),
+    /reservad/,
+  );
+});
+
 test('rechaza líneas vacías o productos duplicados en la venta', () => {
   const x = setup();
   assert.throws(() => x.run('sale.create', { lines: [], method: 'cash' }), /producto/i);

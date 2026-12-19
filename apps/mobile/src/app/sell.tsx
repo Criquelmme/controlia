@@ -4,14 +4,16 @@ import {
   variantLabel,
   type Shop,
 } from '@controlia/domain';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import { useRouter } from 'expo-router';
 import { Calculator, ChevronLeft, Minus, Plus, Trash2 } from 'lucide-react-native';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -21,7 +23,14 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, EmptyState, SectionTitle } from '@/components/ui';
+import {
+  Button,
+  Card,
+  Chip,
+  EmptyState,
+  Field,
+  SectionTitle,
+} from '@/components/ui';
 import { getShop, sendCommand, type ShopResponse } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatDateTime, money } from '@/lib/format';
@@ -30,6 +39,34 @@ import { colors, radius, spacing } from '@/theme';
 type Method = 'cash' | 'debit' | 'transfer';
 
 type CartLine = { quantity: number; unitPrice: number };
+
+/** El carrito se guarda por usuario para sobrevivir a la navegación y cierres. */
+function cartStorageKey(userId: string) {
+  return `sell-cart:${userId}`;
+}
+
+function parseCart(raw: string | null): Record<string, CartLine> {
+  if (!raw) return {};
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    const cart: Record<string, CartLine> = {};
+    for (const [variantId, line] of Object.entries(value as Record<string, unknown>)) {
+      if (!variantId || !line || typeof line !== 'object' || Array.isArray(line)) {
+        continue;
+      }
+      const item = line as Record<string, unknown>;
+      const quantity = Number(item.quantity);
+      const unitPrice = Number(item.unitPrice);
+      if (!Number.isInteger(quantity) || quantity <= 0) continue;
+      if (!Number.isFinite(unitPrice) || unitPrice < 0) continue;
+      cart[variantId] = { quantity, unitPrice: Math.round(unitPrice) };
+    }
+    return cart;
+  } catch {
+    return {};
+  }
+}
 
 const METHODS: { id: Method; label: string }[] = [
   { id: 'cash', label: 'Efectivo' },
@@ -44,15 +81,56 @@ export default function SellScreen() {
   const token = session?.access_token ?? '';
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState<Record<string, CartLine>>({});
+  const [cartReady, setCartReady] = useState(false);
   const [method, setMethod] = useState<Method>('cash');
   const [received, setReceived] = useState('');
   const [busy, setBusy] = useState(false);
+  const [stockModal, setStockModal] = useState<{
+    variantIds: string[];
+    selectedId: string;
+  } | null>(null);
+  const [stockQty, setStockQty] = useState('');
 
   const query = useQuery({
     queryKey: ['shop', session?.user.id],
     queryFn: () => getShop(token),
     enabled: Boolean(token),
   });
+
+  const userId = session?.user.id;
+  useEffect(() => {
+    let cancelled = false;
+    setCartReady(false);
+    setCart({});
+    if (!userId) {
+      setCartReady(true);
+      return;
+    }
+    AsyncStorage.getItem(cartStorageKey(userId))
+      .then((raw) => {
+        if (cancelled) return;
+        const stored = parseCart(raw);
+        setCart((current) =>
+          Object.keys(current).length ? { ...stored, ...current } : stored,
+        );
+        setCartReady(true);
+      })
+      .catch(() => {
+        if (!cancelled) setCartReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  useEffect(() => {
+    if (!cartReady || !userId) return;
+    const key = cartStorageKey(userId);
+    const save = Object.keys(cart).length
+      ? AsyncStorage.setItem(key, JSON.stringify(cart))
+      : AsyncStorage.removeItem(key);
+    void save.catch(() => undefined);
+  }, [cart, cartReady, userId]);
 
   const shop: Shop | undefined = query.data?.shop;
   const openSession = shop ? openCashSession(shop) : undefined;
@@ -89,9 +167,30 @@ export default function SellScreen() {
     [cart, shop],
   );
 
+  const shortages = useMemo(
+    () =>
+      lines
+        .map((line) => {
+          const available = Math.max(0, line.variant.stock);
+          const missing = line.quantity - available;
+          return missing > 0 ? { variant: line.variant, missing } : null;
+        })
+        .filter((item): item is NonNullable<typeof item> => Boolean(item)),
+    [lines],
+  );
+
   const total = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
   const receivedValue = Number(received.replace(/\D/g, '')) || 0;
   const change = receivedValue >= total ? receivedValue - total : null;
+  const stockVariant = shop?.variants.find(
+    (variant) => variant.id === stockModal?.selectedId,
+  );
+
+  function openAddStock(variantIds: string[]) {
+    if (!variantIds.length) return;
+    setStockQty('');
+    setStockModal({ variantIds, selectedId: variantIds[0] });
+  }
 
   function add(variantId: string, price: number) {
     setCart((current) => {
@@ -128,19 +227,47 @@ export default function SellScreen() {
     });
   }
 
-  async function charge() {
-    if (!lines.length) {
-      Alert.alert('Carrito vacío', 'Agrega al menos un producto para cobrar.');
-      return;
-    }
-    if (!openSession) {
-      Alert.alert('Caja cerrada', 'Abre la caja antes de vender.');
-      return;
-    }
-    if (method === 'cash' && receivedValue < total) {
-      Alert.alert('Monto insuficiente', 'El monto recibido es menor que el total.');
-      return;
-    }
+  const addStock = useMutation({
+    mutationFn: () => {
+      const variantId = stockModal?.selectedId;
+      if (!variantId) throw new Error('Selecciona un producto.');
+      const quantity = Number(stockQty.replace(/\D/g, ''));
+      if (!Number.isInteger(quantity) || quantity <= 0) {
+        throw new Error('Ingresa una cantidad mayor a 0.');
+      }
+      return sendCommand(token, {
+        id: Crypto.randomUUID(),
+        kind: 'stock.adjust',
+        payload: {
+          variantId,
+          delta: quantity,
+          reason: 'Agregar stock desde Vender',
+        },
+      });
+    },
+    onSuccess: (result: ShopResponse) => {
+      const variantId = stockModal?.selectedId;
+      queryClient.setQueryData(['shop', session?.user.id], result);
+      const updated = result.shop.variants.find(
+        (variant) => variant.id === variantId,
+      );
+      setStockModal(null);
+      setStockQty('');
+      if (updated) {
+        Alert.alert(
+          'Stock actualizado',
+          `${variantLabel(updated)}: stock actual ${updated.stock}.`,
+        );
+      }
+    },
+    onError: (error) =>
+      Alert.alert(
+        'No pudimos agregar stock',
+        error instanceof Error ? error.message : 'Intenta nuevamente.',
+      ),
+  });
+
+  async function submitSale() {
     setBusy(true);
     try {
       const result = await sendCommand(token, {
@@ -175,6 +302,45 @@ export default function SellScreen() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function charge() {
+    if (!lines.length) {
+      Alert.alert('Carrito vacío', 'Agrega al menos un producto para cobrar.');
+      return;
+    }
+    if (!openSession) {
+      Alert.alert('Caja cerrada', 'Abre la caja antes de vender.');
+      return;
+    }
+    if (method === 'cash' && receivedValue < total) {
+      Alert.alert('Monto insuficiente', 'El monto recibido es menor que el total.');
+      return;
+    }
+    if (shortages.length) {
+      const detail = shortages
+        .map((item) =>
+          item.variant.stock <= 0
+            ? `${variantLabel(item.variant)}: sin stock`
+            : `${variantLabel(item.variant)}: faltan ${item.missing} (hay ${item.variant.stock})`,
+        )
+        .join('\n');
+      Alert.alert(
+        'Productos sin stock',
+        `${detail}\n\nPuedes vender igual o agregar stock.`,
+        [
+          { text: 'Cancelar', style: 'cancel' },
+          {
+            text: 'Agregar stock',
+            onPress: () =>
+              openAddStock(shortages.map((item) => item.variant.id)),
+          },
+          { text: 'Vender igual', onPress: () => void submitSale() },
+        ],
+      );
+      return;
+    }
+    void submitSale();
   }
 
   return (
@@ -255,18 +421,37 @@ export default function SellScreen() {
           ) : (
             <View style={styles.grid}>
               {variants.map((variant) => (
-                <Pressable
-                  key={variant.id}
-                  style={styles.productCard}
-                  onPress={() => add(variant.id, variant.price)}>
-                  <Text style={styles.productName} numberOfLines={2}>
-                    {variantLabel(variant)}
-                  </Text>
-                  <Text style={styles.productPrice}>{money(variant.price)}</Text>
-                  {variant.stock > 0 ? (
-                    <Text style={styles.productStock}>{variant.stock} disponibles</Text>
+                <View key={variant.id} style={styles.productCard}>
+                  <Pressable
+                    style={styles.productTap}
+                    onPress={() => add(variant.id, variant.price)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Agregar ${variantLabel(variant)}`}>
+                    <Text style={styles.productName} numberOfLines={2}>
+                      {variantLabel(variant)}
+                    </Text>
+                    <Text style={styles.productPrice}>{money(variant.price)}</Text>
+                    <Text
+                      style={[
+                        styles.productStock,
+                        variant.stock <= 0 && styles.productOut,
+                      ]}>
+                      {variant.stock > 0
+                        ? `${variant.stock} disponibles`
+                        : 'Sin stock'}
+                    </Text>
+                  </Pressable>
+                  {variant.stock <= 0 ? (
+                    <Pressable
+                      style={styles.addStockButton}
+                      onPress={() => openAddStock([variant.id])}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Agregar stock a ${variantLabel(variant)}`}>
+                      <Plus size={12} color={colors.primary} />
+                      <Text style={styles.addStockText}>Agregar stock</Text>
+                    </Pressable>
                   ) : null}
-                </Pressable>
+                </View>
               ))}
             </View>
           )}
@@ -274,12 +459,30 @@ export default function SellScreen() {
           {lines.length ? (
             <Card style={styles.cartCard}>
               <Text style={styles.cartTitle}>Carrito</Text>
-              {lines.map((line) => (
+              {lines.map((line) => {
+                const available = Math.max(0, line.variant.stock);
+                const missing = line.quantity - available;
+                return (
                 <View key={line.variant.id} style={styles.cartRow}>
                   <View style={styles.cartInfo}>
                     <Text style={styles.cartName} numberOfLines={1}>
                       {line.variant.name}
                     </Text>
+                    {missing > 0 ? (
+                      <View style={styles.cartStockRow}>
+                        <Text style={styles.cartWarning}>
+                          {line.variant.stock <= 0
+                            ? 'Sin stock'
+                            : `Faltan ${missing} · hay ${available}`}
+                        </Text>
+                        <Pressable
+                          onPress={() => openAddStock([line.variant.id])}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Agregar stock a ${variantLabel(line.variant)}`}>
+                          <Text style={styles.cartAddStock}>Agregar stock</Text>
+                        </Pressable>
+                      </View>
+                    ) : null}
                     <View style={styles.cartControls}>
                       <Pressable
                         style={styles.qtyButton}
@@ -316,7 +519,8 @@ export default function SellScreen() {
                     <Trash2 size={16} color={colors.red} />
                   </Pressable>
                 </View>
-              ))}
+                );
+              })}
             </Card>
           ) : null}
         </ScrollView>
@@ -364,10 +568,81 @@ export default function SellScreen() {
             }
             loading={busy}
             disabled={!lines.length || busy || !openSession}
-            onPress={() => void charge()}
+            onPress={charge}
           />
         </View>
       </KeyboardAvoidingView>
+
+      <Modal
+        visible={Boolean(stockModal)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setStockModal(null)}>
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Agregar stock</Text>
+            {stockModal && stockModal.variantIds.length > 1 ? (
+              <View style={styles.modalChips}>
+                {stockModal.variantIds.map((variantId) => {
+                  const variant = shop?.variants.find(
+                    (item) => item.id === variantId,
+                  );
+                  return variant ? (
+                    <Chip
+                      key={variantId}
+                      label={variantLabel(variant)}
+                      active={stockModal.selectedId === variantId}
+                      onPress={() =>
+                        setStockModal({ ...stockModal, selectedId: variantId })
+                      }
+                    />
+                  ) : null;
+                })}
+              </View>
+            ) : null}
+            {stockVariant ? (
+              <>
+                <Text style={styles.modalSubtitle}>
+                  {variantLabel(stockVariant)} · Stock actual: {stockVariant.stock}
+                </Text>
+                <Field
+                  label="Unidades a agregar"
+                  value={stockQty}
+                  onChangeText={(value) =>
+                    setStockQty(value.replace(/\D/g, ''))
+                  }
+                  keyboardType="number-pad"
+                  placeholder="1"
+                />
+                <View style={styles.modalActions}>
+                  <View style={styles.modalButton}>
+                    <Button
+                      label="Cancelar"
+                      variant="secondary"
+                      onPress={() => setStockModal(null)}
+                    />
+                  </View>
+                  <View style={styles.modalButton}>
+                    <Button
+                      label={addStock.isPending ? 'Agregando…' : 'Agregar stock'}
+                      loading={addStock.isPending}
+                      onPress={() => addStock.mutate()}
+                    />
+                  </View>
+                </View>
+              </>
+            ) : (
+              <Button
+                label="Cerrar"
+                variant="secondary"
+                onPress={() => setStockModal(null)}
+              />
+            )}
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -431,9 +706,30 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     gap: 4,
   },
+  productTap: { gap: 4 },
   productName: { fontSize: 14, fontWeight: '600', color: colors.text },
   productPrice: { fontSize: 16, fontWeight: '800', color: colors.primary },
   productStock: { fontSize: 11, color: colors.textMuted },
+  productOut: { color: colors.red, fontWeight: '700' },
+  addStockButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primarySoft,
+    marginTop: 2,
+  },
+  addStockText: { fontSize: 11, fontWeight: '700', color: colors.primary },
+  cartStockRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  cartWarning: { fontSize: 11, fontWeight: '600', color: colors.red },
+  cartAddStock: { fontSize: 11, fontWeight: '700', color: colors.primary },
   cartCard: { gap: spacing.sm },
   cartTitle: { fontSize: 14, fontWeight: '800', color: colors.text },
   cartRow: {
@@ -503,4 +799,21 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   change: { fontSize: 14, fontWeight: '700', color: colors.green },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    padding: spacing.lg,
+  },
+  modalCard: {
+    backgroundColor: colors.surface,
+    borderRadius: 18,
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  modalTitle: { fontSize: 20, fontWeight: '800', color: colors.text },
+  modalSubtitle: { fontSize: 14, color: colors.textMuted },
+  modalChips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  modalActions: { flexDirection: 'row', gap: spacing.sm },
+  modalButton: { flex: 1 },
 });

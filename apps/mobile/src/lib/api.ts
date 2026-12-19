@@ -473,6 +473,42 @@ export function assistantScan(
   );
 }
 
+export type PostReviewResult = {
+  summary: string;
+  textSuggestion: string;
+  improvements: string[];
+  hashtags: string[];
+  imageFeedback: string;
+  recommendedDate: string | null;
+  orderAdvice: string;
+  warnings: string[];
+  confidence: 'high' | 'medium' | 'low';
+  usage: unknown;
+};
+
+/**
+ * Analiza una publicación (texto, fecha e imagen opcional) y devuelve
+ * recomendaciones. No guarda nada en el servidor.
+ */
+export function assistantPostReview(
+  token: string,
+  key: string,
+  provider: AssistantProvider,
+  model: string,
+  input: { text: string; date: string; image?: string },
+): Promise<PostReviewResult> {
+  return request<PostReviewResult>(
+    '/assistant/post-review',
+    token,
+    {
+      method: 'POST',
+      headers: { 'X-LLM-Key': key },
+      body: JSON.stringify({ provider, model, ...input }),
+    },
+    90_000,
+  );
+}
+
 export function assistantTest(
   token: string,
   key: string,

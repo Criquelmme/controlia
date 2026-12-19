@@ -1,9 +1,10 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
   IsIn,
+  IsOptional,
   IsString,
   Matches,
   MaxLength,
@@ -86,6 +87,47 @@ export class AssistantScanDto {
     message: 'Imagen inválida: usa un data URL JPEG, PNG, WebP o GIF.',
   })
   image: string;
+}
+
+export class AssistantPostReviewDto {
+  @ApiProperty({ enum: Object.keys(PROVIDERS), example: 'deepseek' })
+  @IsIn(Object.keys(PROVIDERS))
+  provider: ProviderId;
+
+  @ApiProperty({ example: 'deepseek-flash' })
+  @IsString()
+  @MaxLength(120)
+  @Matches(/^[A-Za-z0-9._:/-]+$/, { message: 'Modelo inválido.' })
+  model: string;
+
+  @ApiPropertyOptional({
+    description: 'Texto de la publicación (opcional si se envía imagen).',
+    example: 'Llegaron las bolsas kraft 🛍️',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  text?: string;
+
+  @ApiProperty({
+    description: 'Fecha de publicación planificada (AAAA-MM-DD).',
+    example: '2026-12-20',
+  })
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Fecha inválida: usa AAAA-MM-DD.' })
+  date: string;
+
+  @ApiPropertyOptional({
+    description: 'Imagen como data URL base64 (JPEG, PNG o WebP).',
+    example: 'data:image/jpeg;base64,/9j/4AAQSkZJRg...',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(8_000_000)
+  @Matches(/^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/, {
+    message: 'Imagen inválida: usa un data URL JPEG, PNG o WebP.',
+  })
+  image?: string;
 }
 
 export class AssistantTestDto {

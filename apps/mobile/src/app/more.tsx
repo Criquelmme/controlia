@@ -1,19 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { ChevronLeft, ChevronRight, KeyRound, Lightbulb, Link2, Package, RotateCcw, Settings, Sparkles, Store, Tags, TrendingUp, Truck, UserPlus, Users, Wallet } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react-native';
 import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, Field, SectionTitle } from '@/components/ui';
-import { API_URL, getEntitlement, redeemLicense, syncShop } from '@/lib/api';
+import { getEntitlement, redeemLicense, syncShop } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { invalidateEntitlement } from '@/lib/sync';
 import { colors, spacing } from '@/theme';
 
-export default function MoreScreen() {
+export default function AccountScreen() {
   const { session, signOut, configured } = useAuth();
   const router = useRouter();
-  const isOwner = !session?.user.app_metadata?.shop_owner;
   const token = session?.access_token ?? '';
   const queryClient = useQueryClient();
   const [code, setCode] = useState('');
@@ -69,102 +68,21 @@ export default function MoreScreen() {
   });
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <ScrollView contentContainerStyle={styles.content}>
-        <Pressable style={styles.back} onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Volver">
+        <Pressable
+          style={styles.back}
+          onPress={() => router.back()}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Volver">
           <ChevronLeft size={18} color={colors.primary} />
           <Text style={styles.backText}>Volver</Text>
         </Pressable>
-        <SectionTitle title="Más" subtitle="Cuenta, configuración y estado de la app." />
-
-        <Card style={styles.menu}>
-          <Pressable style={styles.menuRow} onPress={() => router.push('/settings')}>
-            <Settings size={18} color={colors.primary} />
-            <Text style={styles.menuLabel}>Configuración</Text>
-            <ChevronRight size={16} color={colors.textMuted} />
-          </Pressable>
-          <View style={styles.divider} />
-          <Pressable style={styles.menuRow} onPress={() => router.push('/assistant')}>
-            <Sparkles size={18} color={colors.primary} />
-            <Text style={styles.menuLabel}>Asistente con IA</Text>
-            <ChevronRight size={16} color={colors.textMuted} />
-          </Pressable>
-          <View style={styles.divider} />
-          <Pressable style={styles.menuRow} onPress={() => router.push('/channels')}>
-            <Link2 size={18} color={colors.primary} />
-            <Text style={styles.menuLabel}>Conectar cuentas</Text>
-            <ChevronRight size={16} color={colors.textMuted} />
-          </Pressable>
-          <View style={styles.divider} />
-          <Pressable style={styles.menuRow} onPress={() => router.push('/password')}>
-            <KeyRound size={18} color={colors.primary} />
-            <Text style={styles.menuLabel}>Cambiar contraseña</Text>
-            <ChevronRight size={16} color={colors.textMuted} />
-          </Pressable>
-          <View style={styles.divider} />
-          <Pressable style={styles.menuRow} onPress={() => router.push('/client')}>
-            <Users size={18} color={colors.primary} />
-            <Text style={styles.menuLabel}>Clientes</Text>
-            <ChevronRight size={16} color={colors.textMuted} />
-          </Pressable>
-          <View style={styles.divider} />
-          <Pressable style={styles.menuRow} onPress={() => router.push('/supply')}>
-            <Package size={18} color={colors.primary} />
-            <Text style={styles.menuLabel}>Encargos</Text>
-            <ChevronRight size={16} color={colors.textMuted} />
-          </Pressable>
-          <View style={styles.divider} />
-          <Pressable style={styles.menuRow} onPress={() => router.push('/suppliers')}>
-            <Truck size={18} color={colors.primary} />
-            <Text style={styles.menuLabel}>Proveedores</Text>
-            <ChevronRight size={16} color={colors.textMuted} />
-          </Pressable>
-          <View style={styles.divider} />
-          <Pressable style={styles.menuRow} onPress={() => router.push('/purchase-ideas')}>
-            <Lightbulb size={18} color={colors.primary} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.menuLabel}>Ideas de compra</Text>
-              <Text style={{ fontSize: 11, color: colors.textMuted }}>
-                Qué comprar y a qué proveedor asignarlo
-              </Text>
-            </View>
-            <ChevronRight size={16} color={colors.textMuted} />
-          </Pressable>
-          <View style={styles.divider} />
-          <Pressable style={styles.menuRow} onPress={() => router.push('/cash')}>
-            <Wallet size={18} color={colors.primary} />
-            <Text style={styles.menuLabel}>Caja del negocio</Text>
-            <ChevronRight size={16} color={colors.textMuted} />
-          </Pressable>
-          <View style={styles.divider} />
-          <Pressable style={styles.menuRow} onPress={() => router.push('/sales')}>
-            <TrendingUp size={18} color={colors.primary} />
-            <Text style={styles.menuLabel}>Ventas por día</Text>
-            <ChevronRight size={16} color={colors.textMuted} />
-          </Pressable>
-          <View style={styles.divider} />
-          <Pressable style={styles.menuRow} onPress={() => router.push('/store')}>
-            <Store size={18} color={colors.primary} />
-            <Text style={styles.menuLabel}>Tiendas y sucursales</Text>
-            <ChevronRight size={16} color={colors.textMuted} />
-          </Pressable>
-          <View style={styles.divider} />
-          <Pressable style={styles.menuRow} onPress={() => router.push('/category')}>
-            <Tags size={18} color={colors.primary} />
-            <Text style={styles.menuLabel}>Categorías y atributos</Text>
-            <ChevronRight size={16} color={colors.textMuted} />
-          </Pressable>
-          {isOwner ? (
-            <>
-              <View style={styles.divider} />
-              <Pressable style={styles.menuRow} onPress={() => router.push('/user')}>
-                <UserPlus size={18} color={colors.primary} />
-                <Text style={styles.menuLabel}>Usuarios y accesos</Text>
-                <ChevronRight size={16} color={colors.textMuted} />
-              </Pressable>
-            </>
-          ) : null}
-        </Card>
+        <SectionTitle
+          title="Licencia y cuenta"
+          subtitle="Sincronización, respaldo y datos de tu sesión."
+        />
 
         <Card style={styles.card}>
           <View style={styles.syncHeader}>
@@ -223,20 +141,6 @@ export default function MoreScreen() {
           </Text>
         </Card>
 
-        <Card style={styles.card}>
-          <Text style={styles.label}>API</Text>
-          <Text style={styles.value}>{API_URL}</Text>
-          <Text style={styles.hint}>
-            En un dispositivo físico usa la IP LAN de tu computador.
-          </Text>
-        </Card>
-
-        <Card style={styles.card}>
-          <Text style={styles.label}>Versión</Text>
-          <Text style={styles.value}>Controlia 0.1.0</Text>
-          <Text style={styles.hint}>Lectura offline incluida con los últimos datos sincronizados.</Text>
-        </Card>
-
         <Card style={[styles.card, styles.danger]}>
           <Text style={styles.label}>Reiniciar app</Text>
           <Text style={styles.hint}>
@@ -257,6 +161,7 @@ export default function MoreScreen() {
 
         <View style={styles.actions}>
           <Button label="Cerrar sesión" variant="secondary" onPress={() => void signOut()} />
+          <Text style={styles.version}>Controlia 0.1.0</Text>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -269,7 +174,6 @@ const styles = StyleSheet.create({
   back: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4 },
   backText: { color: colors.primary, fontWeight: '600', fontSize: 14 },
   card: { gap: 4 },
-  menu: { paddingVertical: spacing.sm, gap: 0 },
   menuRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -278,11 +182,6 @@ const styles = StyleSheet.create({
   },
   menuLabel: { flex: 1, fontSize: 15, fontWeight: '600', color: colors.text },
   danger: { borderColor: colors.red, backgroundColor: colors.redSoft },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: colors.border,
-    marginLeft: 30,
-  },
   label: { fontSize: 12, fontWeight: '700', color: colors.textMuted, letterSpacing: 0.6 },
   syncHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   badge: {
@@ -297,5 +196,6 @@ const styles = StyleSheet.create({
   badgeOff: { backgroundColor: colors.amberSoft, color: colors.amber },
   value: { fontSize: 16, fontWeight: '600', color: colors.text },
   hint: { fontSize: 12, color: colors.textMuted, lineHeight: 18 },
-  actions: { marginTop: spacing.sm },
+  actions: { marginTop: spacing.sm, gap: spacing.md },
+  version: { fontSize: 12, color: colors.textMuted, textAlign: 'center' },
 });

@@ -302,6 +302,39 @@ export const CHANNEL_TYPES: { id: ChannelType; label: string }[] = [
   { id: 'email', label: 'Correo' },
 ];
 
+export type PostAiConfidence = 'high' | 'medium' | 'low';
+
+/** Recomendaciones guardadas del último análisis de IA de una publicación. */
+export type PostAiSuggestion = {
+  at: string;
+  summary?: string;
+  textSuggestion?: string;
+  improvements?: string[];
+  hashtags?: string[];
+  imageFeedback?: string;
+  recommendedDate?: string;
+  orderAdvice?: string;
+  warnings?: string[];
+  confidence: PostAiConfidence;
+};
+
+/**
+ * Publicación planificada para redes sociales. La imagen se persiste dentro de
+ * la publicación como data URL base64 (JPEG, PNG o WebP).
+ */
+export type SocialPost = {
+  id: string;
+  text: string;
+  image?: string;
+  /** Fecha de publicación (YYYY-MM-DD). */
+  date: string;
+  /** Posición manual dentro de las publicaciones de la misma fecha. */
+  position: number;
+  ai?: PostAiSuggestion;
+  createdAt: string;
+  updatedAt?: string;
+};
+
 export type Shop = {
   schemaVersion: number;
   settings: Settings;
@@ -309,6 +342,7 @@ export type Shop = {
   suppliers: Supplier[];
   purchaseIdeas: PurchaseIdea[];
   channels: Channel[];
+  posts: SocialPost[];
   stores: Store[];
   clients: Client[];
   variants: Variant[];
@@ -320,6 +354,20 @@ export type Shop = {
   priceChanges: PriceChange[];
   operations: string[];
 };
+
+/**
+ * Publicaciones ordenadas por fecha de publicación y, si comparten fecha, por
+ * su posición manual (desempate estable por creación e id).
+ */
+export function orderedPosts(source: Pick<Shop, 'posts'>): SocialPost[] {
+  return [...(source.posts ?? [])].sort(
+    (a, b) =>
+      a.date.localeCompare(b.date) ||
+      (a.position ?? 0) - (b.position ?? 0) ||
+      a.createdAt.localeCompare(b.createdAt) ||
+      a.id.localeCompare(b.id),
+  );
+}
 
 export type Command = { id: string; kind: string; payload: Record<string, unknown> };
 
@@ -467,6 +515,81 @@ function unit(value: unknown): Variant['unit'] {
   return value as Variant['unit'];
 }
 
+const POST_IMAGE_MAX_CHARS = 4_000_000;
+const AI_CONFIDENCE: PostAiConfidence[] = ['high', 'medium', 'low'];
+
+/** Imagen de publicación como data URL base64. */
+function postImage(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'string') return fail('Imagen: valor inválido.');
+  if (value.length > POST_IMAGE_MAX_CHARS) {
+    return fail('Imagen: es demasiado grande (máximo ~3 MB en base64).');
+  }
+  if (!/^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)) {
+    return fail('Imagen: usa un data URL base64 JPEG, PNG o WebP.');
+  }
+  return value;
+}
+
+/** Recomendaciones de IA que se guardan junto a la publicación. */
+function postSuggestion(value: unknown, at: string): PostAiSuggestion | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    return fail('Sugerencia de IA inválida.');
+  }
+  const raw = value as Record<string, unknown>;
+  const summary = optionalStr(raw.summary, 'Resumen de IA', 500);
+  const textSuggestion = optionalStr(raw.textSuggestion, 'Texto sugerido', 2500);
+  const imageFeedback = optionalStr(raw.imageFeedback, 'Comentario de imagen', 1000);
+  const orderAdvice = optionalStr(raw.orderAdvice, 'Recomendación de orden', 500);
+  const recommendedDate = date(raw.recommendedDate, false);
+  const confidence =
+    typeof raw.confidence === 'string' &&
+    (AI_CONFIDENCE as string[]).includes(raw.confidence)
+      ? (raw.confidence as PostAiConfidence)
+      : 'medium';
+  const hashtags = Array.isArray(raw.hashtags)
+    ? raw.hashtags
+        .filter((item): item is string => typeof item === 'string')
+        .map((item) => item.trim().slice(0, 60))
+        .filter(Boolean)
+        .slice(0, 15)
+    : [];
+  const improvements = Array.isArray(raw.improvements)
+    ? raw.improvements
+        .filter((item): item is string => typeof item === 'string')
+        .map((item) => item.trim().slice(0, 400))
+        .filter(Boolean)
+        .slice(0, 6)
+    : [];
+  const warnings = Array.isArray(raw.warnings)
+    ? raw.warnings
+        .filter((item): item is string => typeof item === 'string')
+        .map((item) => item.trim().slice(0, 300))
+        .filter(Boolean)
+        .slice(0, 5)
+    : [];
+  return {
+    at: optionalStr(raw.at, 'Fecha del análisis', 40) ?? at,
+    ...(summary ? { summary } : {}),
+    ...(textSuggestion ? { textSuggestion } : {}),
+    ...(improvements.length ? { improvements } : {}),
+    ...(hashtags.length ? { hashtags } : {}),
+    ...(imageFeedback ? { imageFeedback } : {}),
+    ...(recommendedDate ? { recommendedDate } : {}),
+    ...(orderAdvice ? { orderAdvice } : {}),
+    ...(warnings.length ? { warnings } : {}),
+    confidence,
+  };
+}
+
+function nextPostPosition(shop: Shop, dateValue: string, excludeId?: string): number {
+  const max = shop.posts
+    .filter((post) => post.date === dateValue && post.id !== excludeId)
+    .reduce((top, post) => Math.max(top, post.position ?? 0), 0);
+  return max + 1;
+}
+
 export function today(now = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Santiago',
@@ -491,6 +614,7 @@ export const emptyShop = (): Shop => ({
   suppliers: [],
   purchaseIdeas: [],
   channels: [],
+  posts: [],
   stores: [],
   clients: [],
   variants: [],
@@ -540,6 +664,9 @@ export function normalizeShop(input: Shop | null | undefined): Shop {
     ),
     channels: (Array.isArray(source.channels) ? source.channels : []).filter(
       (channel) => channel && typeof channel === 'object',
+    ),
+    posts: (Array.isArray(source.posts) ? source.posts : []).filter(
+      (post) => post && typeof post === 'object',
     ),
     stores: Array.isArray(source.stores) ? source.stores : [],
     clients: Array.isArray(source.clients) ? source.clients : [],
@@ -1132,15 +1259,15 @@ export function outstanding(shop: Shop, orderId: string, variantId: string): num
 
 function allocate(shop: Shop) {
   for (const variant of shop.variants) {
-    let available = variant.stock - reserved(shop, variant.id);
+    let available = Math.max(0, variant.stock - reserved(shop, variant.id));
     for (const order of shop.orders
       .filter((item) => item.status === 'pending')
       .sort((a, b) => a.number - b.number)) {
+      if (available <= 0) break;
       for (const line of order.lines.filter((item) => item.variantId === variant.id)) {
-        const take = Math.min(
-          available,
-          line.quantity - (line.delivered ?? 0) - line.reserved,
-        );
+        const pending = line.quantity - (line.delivered ?? 0) - line.reserved;
+        if (pending <= 0) continue;
+        const take = Math.min(available, pending);
         line.reserved += take;
         available -= take;
       }
@@ -1431,10 +1558,13 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
       const variant = findVariant(p.variantId);
       const delta = num(p.delta, 'Cantidad', -1000000, 1000000);
       if (!delta) return fail('El ajuste debe ser distinto de cero.');
-      if (variant.stock + delta < reserved(shop, variant.id)) {
+      const nextStock = variant.stock + delta;
+      // Las ventas sin stock pueden dejar existencias negativas; un ajuste
+      // positivo siempre se permite para poder reponerlas.
+      if (delta < 0 && nextStock < reserved(shop, variant.id)) {
         return fail('El ajuste dejaría sin stock a productos ya reservados.');
       }
-      variant.stock = num(variant.stock + delta, 'Stock resultante', 0, 1000000);
+      variant.stock = num(nextStock, 'Stock resultante', -1000000, 1000000);
       addMove(variant.id, delta, str(p.reason, 'Motivo', true, 300));
       allocate(shop);
       break;
@@ -1586,6 +1716,79 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
       const index = shop.purchaseIdeas.findIndex((idea) => idea.id === p.ideaId);
       if (index < 0) return fail('La idea no existe.');
       shop.purchaseIdeas.splice(index, 1);
+      break;
+    }
+
+    case 'post.save': {
+      const postId = optionalId(p.postId, 'Publicación');
+      const existing = postId
+        ? shop.posts.find((post) => post.id === postId) ??
+          fail('La publicación no existe.')
+        : undefined;
+      const dateValue = date(p.date, true);
+      const textValue = optionalStr(p.text, 'Texto', 2200) ?? '';
+      const imageValue = postImage(p.image);
+      if (!textValue && !imageValue) {
+        return fail('Escribe un texto o agrega una imagen.');
+      }
+      const ai = postSuggestion(p.ai, at);
+      if (existing) {
+        const dateChanged = existing.date !== dateValue;
+        existing.text = textValue;
+        if (imageValue) existing.image = imageValue;
+        else delete existing.image;
+        existing.date = dateValue;
+        if (ai) existing.ai = ai;
+        else delete existing.ai;
+        existing.updatedAt = at;
+        if (dateChanged) {
+          existing.position = nextPostPosition(shop, dateValue, existing.id);
+        }
+        break;
+      }
+      shop.posts.push({
+        id: crypto.randomUUID(),
+        text: textValue,
+        ...(imageValue ? { image: imageValue } : {}),
+        date: dateValue,
+        position: nextPostPosition(shop, dateValue),
+        ...(ai ? { ai } : {}),
+        createdAt: at,
+      });
+      break;
+    }
+
+    case 'post.move': {
+      const postId = id(p.postId, 'Publicación');
+      const post = shop.posts.find((item) => item.id === postId) ??
+        fail('La publicación no existe.');
+      const direction = str(p.direction, 'Dirección', true, 10);
+      if (direction !== 'up' && direction !== 'down') {
+        return fail('Dirección: usa up o down.');
+      }
+      const group = orderedPosts(shop).filter((item) => item.date === post.date);
+      const from = group.findIndex((item) => item.id === post.id);
+      const to = direction === 'up' ? from - 1 : from + 1;
+      if (to < 0 || to >= group.length) {
+        return fail('No hay otra publicación en esa dirección.');
+      }
+      [group[from], group[to]] = [group[to], group[from]];
+      group.forEach((item, index) => {
+        item.position = index + 1;
+      });
+      break;
+    }
+
+    case 'post.remove': {
+      const postId = id(p.postId, 'Publicación');
+      const index = shop.posts.findIndex((post) => post.id === postId);
+      if (index < 0) return fail('La publicación no existe.');
+      const [removed] = shop.posts.splice(index, 1);
+      orderedPosts(shop)
+        .filter((post) => post.date === removed.date)
+        .forEach((post, order) => {
+          post.position = order + 1;
+        });
       break;
     }
 
@@ -1988,7 +2191,7 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
       });
       for (const line of refundLines.filter((item) => item.restock)) {
         const variant = findVariant(line.variantId);
-        variant.stock = num(variant.stock + line.quantity, 'Stock resultante', 0, 1000000);
+        variant.stock = num(variant.stock + line.quantity, 'Stock resultante', -1000000, 1000000);
         addMove(variant.id, line.quantity, `Devolución pedido #${order.number}`, order.id);
       }
       allocate(shop);
@@ -2050,15 +2253,19 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
         return fail('La recepción supera lo pendiente del encargo.');
       }
       const variant = findVariant(supply.variantId);
-      variant.stock = num(variant.stock + quantity, 'Stock resultante', 0, 1000000);
+      const reservedBefore = reserved(shop, variant.id);
+      variant.stock = num(variant.stock + quantity, 'Stock resultante', -1000000, 1000000);
       supply.received += quantity;
       addMove(variant.id, quantity, 'Recepción de encargo', supply.orderId);
       const order = shop.orders.find((item) => item.id === supply.orderId);
       if (order?.status === 'pending') {
         const line = order.lines.find((item) => item.variantId === variant.id);
         if (line) {
+          // Si había ventas sin stock, lo recibido primero cubre ese déficit.
+          const room = Math.max(0, variant.stock - reservedBefore);
           line.reserved += Math.min(
             quantity,
+            room,
             line.quantity - (line.delivered ?? 0) - line.reserved,
           );
         }
@@ -2162,11 +2369,6 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
       return fail('Operación desconocida.');
   }
 
-  for (const variant of shop.variants) {
-    if (variant.stock < 0 || reserved(shop, variant.id) > variant.stock) {
-      return fail('No hay stock suficiente para esta operación.');
-    }
-  }
   shop.operations.push(cmd.id);
   return shop;
 }

@@ -19,6 +19,7 @@ import { SupabaseAuthGuard } from '../auth/supabase-auth.guard';
 import { AssistantService } from './assistant.service';
 import {
   AssistantChatDto,
+  AssistantPostReviewDto,
   AssistantScanDto,
   AssistantTestDto,
 } from './dto/assistant.dto';
@@ -93,6 +94,41 @@ export class AssistantController {
       );
     }
     return this.assistant.scan(key.trim(), body);
+  }
+
+  @Post('post-review')
+  @ApiOperation({
+    summary: 'Analizar una publicación de RRSS y recomendar mejoras (no guarda nada)',
+  })
+  @ApiOkResponse({
+    schema: {
+      example: {
+        summary: 'Texto claro con llamada a la acción.',
+        textSuggestion: 'Llegaron las bolsas kraft 🛍️ Escríbenos para reservar la tuya.',
+        improvements: [
+          'Acerca el encuadre para que las bolsas ocupen más de la imagen.',
+          'Agrega un llamado a la acción con el precio o cómo comprar.',
+        ],
+        hashtags: ['#bolsaskraft', '#emprendimiento'],
+        imageFeedback: 'La imagen se ve bien; considera más luz.',
+        recommendedDate: '2026-12-21',
+        orderAdvice: 'Publícala a media mañana.',
+        warnings: [],
+        confidence: 'high',
+        usage: { prompt_tokens: 500, completion_tokens: 150 },
+      },
+    },
+  })
+  postReview(
+    @Headers('x-llm-key') key: string | undefined,
+    @Body() body: AssistantPostReviewDto,
+  ) {
+    if (!key || !key.trim() || key.length > 400) {
+      throw new BadRequestException(
+        'Falta la API key del proveedor (X-LLM-Key).',
+      );
+    }
+    return this.assistant.postReview(key.trim(), body);
   }
 
   @Post('test')

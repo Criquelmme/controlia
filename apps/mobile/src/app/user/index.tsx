@@ -65,7 +65,7 @@ export default function UsersScreen() {
           keyboardShouldPersistTaps="handled">
           <Pressable style={styles.back} onPress={() => router.back()}>
             <ChevronLeft size={18} color={colors.primary} />
-            <Text style={styles.backText}>Más</Text>
+            <Text style={styles.backText}>Volver</Text>
           </Pressable>
           <SectionTitle
             title="Usuarios"

@@ -24,6 +24,7 @@ import {
   SectionTitle,
 } from '@/components/ui';
 import { getShop } from '@/lib/api';
+import { MenuButton } from '@/components/MenuDrawer';
 import { useAuth } from '@/lib/auth';
 import { formatDate, money } from '@/lib/format';
 import { SellFab } from '@/components/SellFab';
@@ -79,6 +80,7 @@ export default function OrdersScreen() {
         <SectionTitle
           title="Pedidos"
           subtitle="De lo que te pidieron a lo que ya entregaste."
+          right={<MenuButton />}
         />
         <Button label="Nuevo pedido" onPress={() => router.push('/order/new')} />
         <TextInput

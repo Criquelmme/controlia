@@ -32,6 +32,7 @@ import {
   Segmented,
 } from '@/components/ui';
 import { getShop, sendCommand, type ShopResponse } from '@/lib/api';
+import { MenuButton } from '@/components/MenuDrawer';
 import { useAuth } from '@/lib/auth';
 import { money } from '@/lib/format';
 import { SellFab } from '@/components/SellFab';
@@ -148,6 +149,7 @@ export default function ProductsScreen() {
         <SectionTitle
           title="Catálogo"
           subtitle="Productos, existencias, precios y categorías."
+          right={<MenuButton />}
         />
         <Segmented
           value={tab}

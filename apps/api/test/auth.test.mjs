@@ -34,6 +34,23 @@ test('POST /v1/shop/commands exige Bearer', async (t) => {
   assert.equal(response.statusCode, 401);
 });
 
+test('POST /v1/assistant/post-review exige Bearer', async (t) => {
+  const instance = await app();
+  t.after(() => instance.close());
+  const response = await instance.inject({
+    method: 'POST',
+    url: '/v1/assistant/post-review',
+    headers: { 'content-type': 'application/json', 'x-llm-key': 'sk-test' },
+    payload: {
+      provider: 'deepseek',
+      model: 'deepseek-flash',
+      text: 'Llegaron bolsas nuevas',
+      date: '2026-12-20',
+    },
+  });
+  assert.equal(response.statusCode, 401);
+});
+
 test('POST /v1/assistant/chat exige Bearer', async (t) => {
   const instance = await app();
   t.after(() => instance.close());

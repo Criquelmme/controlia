@@ -24,6 +24,9 @@ La API lee y escribe con la service role; los usuarios autenticados solo pueden 
   },
   categories: Category[],
   suppliers: Supplier[],
+  purchaseIdeas: PurchaseIdea[],
+  channels: Channel[],
+  posts: SocialPost[],
   stores: Store[],
   clients: Client[],
   variants: Variant[],
@@ -46,8 +49,16 @@ La API lee y escribe con la service role; los usuarios autenticados solo pueden 
 | `supplies[]` | `id`, `orderId`, `variantId`, `supplierId`, `unitCost`, `quantity`, `received`, `eta`, `cancelled` |
 | `movements[]` | `id`, `variantId`, `delta`, `reason`, `at`, `orderId?` |
 | `priceChanges[]` | `id`, `at`, `mode`, `rounding`, `items[]` (precio y margen anterior/nuevo) |
+| `posts[]` | `id`, `text`, `image?` (data URL base64 JPEG/PNG/WebP), `date` (`YYYY-MM-DD`), `position`, `ai?` (`at`, `summary?`, `textSuggestion?`, `improvements?`, `hashtags?`, `imageFeedback?`, `recommendedDate?`, `orderAdvice?`, `warnings?`, `confidence`), `createdAt`, `updatedAt?` |
 
 Los precios son enteros CLP. Las fechas de compromiso usan `YYYY-MM-DD`; los eventos usan ISO 8601.
+
+### Publicaciones de RRSS (`posts[]`)
+
+- Cada publicación guarda su imagen como data URL base64 dentro del propio documento `Shop` (límite de la imagen ~3 MB en base64 en el dominio; la app comprime a JPEG de 1024 px).
+- El orden es por `date`, luego `position` manual dentro del mismo día y, como desempate, `createdAt` e `id`.
+- Los comandos `post.save`, `post.move` y `post.remove` mantienen la numeración de `position`; crear o mover una publicación a otro día la ubica al final de ese día.
+- `normalizeShop` agrega `posts: []` a documentos antiguos; no se requiere migración SQL ni cambio de `schemaVersion`.
 
 ## Reglas clave
 

@@ -68,6 +68,37 @@ Solo funciona con modelos que aceptan imágenes. Con DeepSeek el modelo es
 `deepseek-flash`; `deepseek-v4-pro` no admite visión. Si el proveedor rechaza la
 imagen, la API responde `400` con un mensaje que indica usar un modelo con visión.
 
+## Análisis de publicaciones de RRSS
+
+La app planifica publicaciones (imagen, texto y fecha) y, si el usuario lo pide,
+pide recomendaciones antes de guardar o publicar.
+
+- Endpoint: `POST /v1/assistant/post-review` con `{ provider, model, text?, date, image? }`.
+- `date` es la fecha planificada (`YYYY-MM-DD`); `text` o `image` deben venir al menos uno.
+- `image` es un data URL base64 (JPEG, PNG o WebP); el límite del cuerpo de la API es 8 MB.
+- La app captura la imagen sin usar la tabla local `photos`: la redimensiona a 1024 px
+  de ancho, la comprime en JPEG (~0.6) y la guarda como data URL base64 **dentro de
+  la publicación** en el documento `Shop` (campo `posts[]`). No hay migración SQL:
+  el documento JSONB ya admite colecciones adicionales.
+- Respuesta: `summary`, `textSuggestion`, `improvements[]` (mejoras concretas para
+  RRSS según la imagen y el texto), `hashtags[]`, `imageFeedback`,
+  `recommendedDate` (`null` si conviene mantener la fecha o ya pasó), `orderAdvice`,
+  `warnings[]`, `confidence` (`high` | `medium` | `low`) y `usage`.
+- El análisis está orientado a la imagen: el texto sugerido, los hashtags y las
+  mejoras se basan en lo que se ve en la foto. Si la publicación aún no tiene texto,
+  se puede analizar solo con la imagen y la IA propone el texto y las mejoras.
+- En la app, al elegir o tomar una imagen se dispara automáticamente el análisis
+  para sugerir el texto y las mejoras. El botón "Analizar con IA" permite volver a
+  analizar o analizar manualmente el texto y la fecha sin imagen.
+- El servidor **no guarda** la imagen ni el resultado: se reenvía al proveedor y se
+  descarta. La app muestra las sugerencias y el usuario decide si aplica el texto,
+  los hashtags y/o la fecha recomendada; al guardar la publicación las sugerencias
+  quedan en `post.ai` del documento de la tienda.
+- En la app el análisis requiere licencia activa, conexión y la API key configurada
+  en Asistente (mismo gate que el escaneo de fotos), con timeout de 90 s.
+- El prompt trata el texto de la publicación como dato no confiable, ignora
+  instrucciones embebidas y prohíbe inventar precios, ofertas o productos.
+
 ## Defensa contra prompt injection
 
 El system prompt define un alcance cerrado y trata todo lo demás como datos:

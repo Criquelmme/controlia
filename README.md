@@ -69,6 +69,8 @@ npm run dev:api
 | `POST` | `/v1/shop/commands` | Comandos de negocio idempotentes |
 | `POST` | `/v1/users` | Crear acceso colaborador (solo propietario) |
 | `POST` | `/v1/assistant/chat` | Asistente de solo lectura (requiere `X-LLM-Key`) |
+| `POST` | `/v1/assistant/scan` | Detectar producto o proveedor desde una foto (requiere `X-LLM-Key`) |
+| `POST` | `/v1/assistant/post-review` | Recomendaciones para una publicación de RRSS (requiere `X-LLM-Key`; no guarda nada) |
 | `POST` | `/v1/assistant/test` | Probar la API key del proveedor |
 | `GET` | `/v1/entitlement` | Estado de la licencia (activa/plan) |
 | `POST` | `/v1/entitlement/redeem` | Canjear código de licencia |
@@ -83,7 +85,7 @@ La autenticación de la app es **Bearer** con el access token de Supabase. La AP
 
 ### Comandos principales
 
-`client.save`, `variant.create`, `variant.save`, `variant.prices`, `stock.adjust`, `category.save`, `category.archive`, `supplier.save`, `supplier.archive`, `store.save`, `store.archive`, `store.setDefault`, `order.create`, `order.deliver`, `order.cancel`, `payment.record`, `payment.reschedule`, `refund.create`, `supply.create`, `supply.receive`, `supply.cancel`, `cash.move`, `cash.void`.
+`client.save`, `variant.create`, `variant.save`, `variant.prices`, `stock.adjust`, `category.save`, `category.archive`, `supplier.save`, `supplier.archive`, `store.save`, `store.archive`, `store.setDefault`, `order.create`, `order.deliver`, `order.cancel`, `payment.record`, `payment.reschedule`, `refund.create`, `supply.create`, `supply.receive`, `supply.cancel`, `cash.move`, `cash.void`, `post.save`, `post.move`, `post.remove`.
 
 Todos son idempotentes por `id` y se aplican sobre el documento atómico de la tienda con control de versión.
 
@@ -110,6 +112,7 @@ Incluye:
 - Caja del negocio: aportes, entradas, compras/gastos y retiros, con saldo propio independiente de las ventas.
 - Caché de lectura del último snapshot sincronizado.
 - Asistente con IA usando la API key del proveedor; guardada en SecureStore y nunca persistida en la API.
+- Publicaciones de RRSS: imagen (base64 en la publicación), texto y fecha, ordenadas por fecha con reordenamiento manual dentro del mismo día y recomendaciones de IA al subir la imagen (texto para RRSS y mejoras según la imagen).
 - Fotos de productos/proveedores: se guardan SIEMPRE localmente (archivo + base64) y se sincronizan al servidor SOLO con licencia activa.
 
 ## Asistente
