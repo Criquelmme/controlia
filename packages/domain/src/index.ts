@@ -54,6 +54,34 @@ export type PurchaseIdea = {
   matchedAt?: string;
 };
 
+/**
+ * Producto incluido en una compra. El nombre y el precio unitario son una
+ * fotografía del momento de la compra: no se recalculan aunque después cambie
+ * el costo o el nombre del producto en el inventario.
+ */
+export type PurchaseItem = {
+  variantId: string;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+};
+
+/** Compra realizada a un proveedor: qué se compró y sus montos. */
+export type Purchase = {
+  id: string;
+  supplierId?: string;
+  description: string;
+  /** Fecha de la compra (YYYY-MM-DD). */
+  date: string;
+  total: number;
+  paidAmount: number;
+  notes: string;
+  /** Productos del inventario con su precio unitario registrado en la compra. */
+  items: PurchaseItem[];
+  createdAt: string;
+  updatedAt?: string;
+};
+
 export type Store = {
   id: string;
   name: string;
@@ -341,6 +369,7 @@ export type Shop = {
   categories: Category[];
   suppliers: Supplier[];
   purchaseIdeas: PurchaseIdea[];
+  purchases: Purchase[];
   channels: Channel[];
   posts: SocialPost[];
   stores: Store[];
@@ -613,6 +642,7 @@ export const emptyShop = (): Shop => ({
   categories: [],
   suppliers: [],
   purchaseIdeas: [],
+  purchases: [],
   channels: [],
   posts: [],
   stores: [],
@@ -662,6 +692,18 @@ export function normalizeShop(input: Shop | null | undefined): Shop {
     purchaseIdeas: (Array.isArray(source.purchaseIdeas) ? source.purchaseIdeas : []).filter(
       (idea) => idea && typeof idea === 'object',
     ),
+    purchases: (Array.isArray(source.purchases) ? source.purchases : [])
+      .filter((purchase) => purchase && typeof purchase === 'object')
+      .map((purchase) => ({
+        ...purchase,
+        notes: purchase.notes ?? '',
+        paidAmount: purchase.paidAmount ?? purchase.total ?? 0,
+        items: Array.isArray(purchase.items)
+          ? purchase.items.filter(
+              (item) => item && typeof item === 'object',
+            )
+          : [],
+      })),
     channels: (Array.isArray(source.channels) ? source.channels : []).filter(
       (channel) => channel && typeof channel === 'object',
     ),
@@ -1716,6 +1758,95 @@ export function applyCommand(input: Shop, cmd: Command, at = new Date().toISOStr
       const index = shop.purchaseIdeas.findIndex((idea) => idea.id === p.ideaId);
       if (index < 0) return fail('La idea no existe.');
       shop.purchaseIdeas.splice(index, 1);
+      break;
+    }
+
+    case 'purchase.save': {
+      const existing = p.purchaseId
+        ? shop.purchases.find((purchase) => purchase.id === p.purchaseId) ??
+          fail('La compra no existe.')
+        : null;
+      const description = str(p.description, 'Qué compraste', true, 300);
+      const dateValue = date(p.date, true);
+      const total = num(p.total, 'Monto total', 1, 1000000000);
+      const paidAmount =
+        optionalNum(p.paidAmount, 'Monto pagado', 0, 1000000000) ?? total;
+      if (paidAmount > total) {
+        return fail('El monto pagado no puede superar el total.');
+      }
+      const supplierId = optionalId(p.supplierId, 'Proveedor');
+      if (supplierId) {
+        shop.suppliers.find((item) => item.id === supplierId) ??
+          fail('El proveedor no existe.');
+      }
+      const notes = str(p.notes ?? '', 'Notas', false, 1000);
+
+      // Los productos de la compra guardan una copia del nombre y del precio
+      // unitario. Si el costo o el nombre varían luego en inventario, la compra
+      // mantiene el valor originalmente registrado.
+      let items: PurchaseItem[];
+      if (p.items === undefined) {
+        items = existing ? existing.items : [];
+      } else {
+        if (!Array.isArray(p.items) || p.items.length > 100) {
+          return fail('Productos de la compra: agrega hasta 100 productos.');
+        }
+        const seen = new Set<string>();
+        items = p.items.map((raw: unknown) => {
+          if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+            return fail('Producto de la compra inválido.');
+          }
+          const item = raw as Record<string, unknown>;
+          const variant = findVariant(item.variantId);
+          if (seen.has(variant.id)) {
+            return fail('Agrupa las unidades de un mismo producto en una sola línea.');
+          }
+          seen.add(variant.id);
+          const previous = existing?.items.find(
+            (saved) => saved.variantId === variant.id,
+          );
+          const quantity = num(item.quantity, 'Cantidad', 1, 1000000);
+          const unitPrice =
+            optionalNum(item.unitPrice, 'Precio unitario', 1) ??
+            previous?.unitPrice ??
+            variant.purchasePrice ??
+            fail(`${variant.name}: ingresa el precio unitario.`);
+          return {
+            variantId: variant.id,
+            name: previous?.name ?? variantLabel(variant),
+            quantity,
+            unitPrice,
+          };
+        });
+      }
+
+      const data = {
+        description,
+        date: dateValue,
+        total,
+        paidAmount,
+        notes,
+        items,
+        ...(supplierId ? { supplierId } : {}),
+      };
+      if (existing) {
+        Object.assign(existing, data);
+        if (!supplierId) delete existing.supplierId;
+        existing.updatedAt = at;
+      } else {
+        shop.purchases.push({
+          id: crypto.randomUUID(),
+          ...data,
+          createdAt: at,
+        });
+      }
+      break;
+    }
+
+    case 'purchase.remove': {
+      const index = shop.purchases.findIndex((purchase) => purchase.id === p.purchaseId);
+      if (index < 0) return fail('La compra no existe.');
+      shop.purchases.splice(index, 1);
       break;
     }
 

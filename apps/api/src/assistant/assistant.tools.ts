@@ -1,7 +1,12 @@
 import {
   attributesOf,
+  cashSessionSummary,
+  isDirectSale,
   missing,
+  openCashSession,
   reserved,
+  salesInRange,
+  summarizeSalesDays,
   today,
   type Client,
   type Order,
@@ -267,9 +272,12 @@ export function executeTool(
   switch (name) {
     case 'shop_summary': {
       const pendingOrders = shop.orders.filter((order) => order.status === 'pending');
-      const unpaid = shop.orders.filter(
-        (order) => order.status !== 'cancelled' && !order.paidAt,
-      );
+      const nonCancelled = shop.orders.filter((order) => order.status !== 'cancelled');
+      const unpaid = nonCancelled.filter((order) => !order.paidAt);
+      const directSales = nonCancelled.filter((order) => isDirectSale(order));
+      const customerOrders = nonCancelled.filter((order) => !isDirectSale(order));
+      const openSession = openCashSession(shop);
+      const sessionSummary = openSession ? cashSessionSummary(shop, openSession) : null;
       const low = shop.variants.filter(
         (variant) =>
           available(shop, variant) <= (variant.minStock ?? 0) && variant.active !== false,
@@ -285,6 +293,29 @@ export function executeTool(
         missingUnits: shop.orders.reduce((sum, order) => sum + missing(order), 0),
         pendingPayments: unpaid.length,
         pendingAmount: unpaid.reduce((sum, order) => sum + order.total, 0),
+        // Mismos números que las tarjetas de Inicio.
+        cashSession: openSession && sessionSummary
+          ? {
+              open: true,
+              total: sessionSummary.total,
+              count: sessionSummary.count,
+              openedAt: openSession.openedAt,
+            }
+          : { open: false, total: 0, count: 0 },
+        directSales: {
+          count: directSales.length,
+          total: directSales.reduce((sum, order) => sum + order.total, 0),
+        },
+        customerOrders: {
+          count: customerOrders.length,
+          total: customerOrders.reduce((sum, order) => sum + order.total, 0),
+        },
+        paidOrders: {
+          count: nonCancelled.filter((order) => order.paidAt).length,
+          total: nonCancelled
+            .filter((order) => order.paidAt)
+            .reduce((sum, order) => sum + order.total, 0),
+        },
       };
     }
 
@@ -405,30 +436,30 @@ export function executeTool(
     case 'sales_report': {
       const period = stringArg(args, 'period') ?? 'month';
       const { from, to } = periodRange(period);
-      const inPeriod = (value?: string) =>
-        Boolean(value) && today(new Date(value!)) >= from && today(new Date(value!)) <= to;
-      const paid = shop.orders.filter(
-        (order) => order.status !== 'cancelled' && order.paidAt && inPeriod(order.paidAt),
-      );
-      const gross = paid.reduce((sum, order) => sum + order.total, 0);
-      const refunds = shop.orders.reduce(
-        (sum, order) =>
-          order.status === 'cancelled'
-            ? sum
-            : sum +
-              (order.refunds ?? [])
-                .filter((refund) => inPeriod(refund.at))
-                .reduce((total, refund) => total + refund.amount, 0),
-        0,
-      );
+      // Misma lógica que Inicio y Ventas por día: una caja es un día comercial
+      // y una caja que cruza medianoche cuenta en el día en que se abrió.
+      const days = salesInRange(shop, from, to);
+      const summary = summarizeSalesDays(days);
+      const orders = days.flatMap((day) => day.orders);
+      const directSales = orders
+        .filter((order) => isDirectSale(order))
+        .reduce((sum, order) => sum + order.total, 0);
+      const customerOrders = orders
+        .filter((order) => !isDirectSale(order))
+        .reduce((sum, order) => sum + order.total, 0);
       return {
         period,
         from,
         to,
-        orders: paid.length,
-        gross,
-        refunds,
-        net: gross - refunds,
+        // Ventas netas del período (descontadas las devoluciones).
+        orders: summary.count,
+        directSales,
+        customerOrders,
+        gross: summary.total + summary.refunds,
+        refunds: summary.refunds,
+        net: summary.total,
+        byMethod: summary.byMethod,
+        cashSessions: days.length,
       };
     }
 

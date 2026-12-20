@@ -21,16 +21,20 @@ function Gate() {
     const inLogin = segments[0] === 'login';
     const inOnboarding = segments[0] === 'onboarding';
     const inVerify = segments[0] === 'verify';
+    const inForgot = segments[0] === 'forgot-password';
+    const inReset = segments[0] === 'reset-password';
 
     if (!session) {
-      if (!inLogin && !inOnboarding) router.replace('/login');
+      if (!inLogin && !inOnboarding && !inForgot && !inReset) router.replace('/login');
       return;
     }
     if (needsVerification) {
-      if (!inVerify) router.replace('/verify');
+      // Un enlace de recuperación abre una sesión temporal: no debe desviarse
+      // a /verify antes de definir la nueva contraseña.
+      if (!inVerify && !inReset) router.replace('/verify');
       return;
     }
-    if (inLogin || inOnboarding || inVerify) router.replace('/');
+    if (inLogin || inOnboarding || inVerify || inForgot) router.replace('/');
   }, [session, loading, needsVerification, segments, router]);
 
   if (loading) {
@@ -56,6 +60,8 @@ function Gate() {
       <Stack.Screen name="onboarding" />
       <Stack.Screen name="verify" />
       <Stack.Screen name="password" />
+      <Stack.Screen name="forgot-password" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="reset-password" options={{ animation: 'fade' }} />
       <Stack.Screen
         name="supplier/edit"
         options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
@@ -85,6 +91,11 @@ function Gate() {
       <Stack.Screen name="purchase-ideas/index" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen
         name="purchase-ideas/edit"
+        options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+      />
+      <Stack.Screen name="purchases/index" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen
+        name="purchases/edit"
         options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
       />
       <Stack.Screen name="supply/index" options={{ animation: 'slide_from_right' }} />

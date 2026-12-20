@@ -1,11 +1,12 @@
 import { useNetInfo } from '@react-native-community/netinfo';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { ArrowUp, Check, ChevronDown, Sparkles } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { ArrowUp, Check, ChevronDown, Copy, Sparkles } from 'lucide-react-native';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Clipboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -93,6 +94,22 @@ export default function AssistantScreen() {
   const [messages, setMessages] = useState<AssistantMessage[]>([GREETING]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (copiedTimer.current) clearTimeout(copiedTimer.current);
+    },
+    [],
+  );
+
+  function copyMessage(content: string, index: number) {
+    Clipboard.setString(content);
+    setCopiedIndex(index);
+    if (copiedTimer.current) clearTimeout(copiedTimer.current);
+    copiedTimer.current = setTimeout(() => setCopiedIndex(null), 1800);
+  }
 
   const entitlement = useQuery({
     queryKey: ['entitlement', session?.user.id],
@@ -254,12 +271,34 @@ export default function AssistantScreen() {
                 message.role === 'user' ? styles.userBubble : styles.assistantBubble,
               ]}>
               <Text
+                selectable
                 style={[
                   styles.bubbleText,
                   message.role === 'user' ? styles.userText : styles.assistantText,
                 ]}>
                 {message.content}
               </Text>
+              {message.role === 'assistant' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Copiar respuesta"
+                  hitSlop={8}
+                  style={styles.copyButton}
+                  onPress={() => copyMessage(message.content, index)}>
+                  {copiedIndex === index ? (
+                    <Check size={14} color={colors.primary} />
+                  ) : (
+                    <Copy size={14} color={colors.textMuted} />
+                  )}
+                  <Text
+                    style={[
+                      styles.copyLabel,
+                      copiedIndex === index && { color: colors.primary },
+                    ]}>
+                    {copiedIndex === index ? 'Copiado' : 'Copiar'}
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           ))}
 
@@ -575,6 +614,15 @@ const styles = StyleSheet.create({
   bubbleText: { fontSize: 15, lineHeight: 21 },
   userText: { color: colors.white },
   assistantText: { color: colors.text },
+  copyButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-end',
+    gap: 4,
+    marginTop: 6,
+    paddingVertical: 2,
+  },
+  copyLabel: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
   suggestions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
   thinking: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: spacing.sm },
   thinkingText: { color: colors.textMuted, fontSize: 13 },

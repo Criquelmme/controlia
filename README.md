@@ -85,7 +85,7 @@ La autenticación de la app es **Bearer** con el access token de Supabase. La AP
 
 ### Comandos principales
 
-`client.save`, `variant.create`, `variant.save`, `variant.prices`, `stock.adjust`, `category.save`, `category.archive`, `supplier.save`, `supplier.archive`, `store.save`, `store.archive`, `store.setDefault`, `order.create`, `order.deliver`, `order.cancel`, `payment.record`, `payment.reschedule`, `refund.create`, `supply.create`, `supply.receive`, `supply.cancel`, `cash.move`, `cash.void`, `post.save`, `post.move`, `post.remove`.
+`client.save`, `variant.create`, `variant.save`, `variant.prices`, `stock.adjust`, `category.save`, `category.archive`, `supplier.save`, `supplier.archive`, `store.save`, `store.archive`, `store.setDefault`, `order.create`, `order.deliver`, `order.cancel`, `payment.record`, `payment.reschedule`, `refund.create`, `supply.create`, `supply.receive`, `supply.cancel`, `purchase.save`, `purchase.remove`, `cash.move`, `cash.void`, `post.save`, `post.move`, `post.remove`.
 
 Todos son idempotentes por `id` y se aplican sobre el documento atómico de la tienda con control de versión.
 
@@ -109,6 +109,7 @@ Incluye:
 - Precios masivos por margen sobre costo o sobre venta, con redondeos e historial.
 - Proveedores y tiendas con geolocalización: GPS, coordenadas manuales, enlace a Maps y distancia.
 - Pedidos con entrega parcial, pago, cancelación e historial.
+- Compras realizadas: proveedor, detalle, fecha, monto total, pagado y saldo pendiente. Permite agregar productos del inventario; el nombre y el precio unitario quedan congelados en la compra aunque después varíe el costo en inventario.
 - Caja del negocio: aportes, entradas, compras/gastos y retiros, con saldo propio independiente de las ventas.
 - Caché de lectura del último snapshot sincronizado.
 - Asistente con IA usando la API key del proveedor; guardada en SecureStore y nunca persistida en la API.
@@ -150,8 +151,8 @@ docker compose up --build
 La imagen compila `packages/domain` + `apps/api`, corre como usuario no root y expone `:3001`.
 En este entorno Docker no está instalado, así que la imagen aún no se probó localmente.
 
-Despliegue a producción (API en **Fly.io** + app con **EAS Build**): [`docs/DEPLOY.md`](docs/DEPLOY.md).
-Configuración de Fly en [`fly.toml`](fly.toml).
+Despliegue a producción (API en **VPS con Caddy HTTPS** o Fly.io + app con **EAS Build**): [`docs/DEPLOY.md`](docs/DEPLOY.md).
+Configuración de Fly (alternativa) en [`fly.toml`](fly.toml).
 
 ## Calidad
 

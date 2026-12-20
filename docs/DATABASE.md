@@ -25,6 +25,7 @@ La API lee y escribe con la service role; los usuarios autenticados solo pueden 
   categories: Category[],
   suppliers: Supplier[],
   purchaseIdeas: PurchaseIdea[],
+  purchases: Purchase[],
   channels: Channel[],
   posts: SocialPost[],
   stores: Store[],
@@ -47,6 +48,7 @@ La API lee y escribe con la service role; los usuarios autenticados solo pueden 
 | `variants[]` | `id`, `name`, `categoryId`, `supplierId`, `attributes[]`, `size?`, `color?`, `sku`, `barcode`, `unit`, `price`, `purchasePrice`, `profitPercent`, `priceMode`, `stock`, `minStock`, `active` |
 | `orders[]` | `id`, `number`, `clientId`, `lines[]`, `total`, `status`, `paymentMode`, `method`, `dueDate`, `paidAt`, `deliveries[]`, `refunds[]`, `dueHistory[]` |
 | `supplies[]` | `id`, `orderId`, `variantId`, `supplierId`, `unitCost`, `quantity`, `received`, `eta`, `cancelled` |
+| `purchases[]` | `id`, `supplierId`, `description`, `date` (`YYYY-MM-DD`), `total`, `paidAmount`, `notes`, `items[]` (`variantId`, `name`, `quantity`, `unitPrice` congelados al registrar la compra), `createdAt`, `updatedAt?` |
 | `movements[]` | `id`, `variantId`, `delta`, `reason`, `at`, `orderId?` |
 | `priceChanges[]` | `id`, `at`, `mode`, `rounding`, `items[]` (precio y margen anterior/nuevo) |
 | `posts[]` | `id`, `text`, `image?` (data URL base64 JPEG/PNG/WebP), `date` (`YYYY-MM-DD`), `position`, `ai?` (`at`, `summary?`, `textSuggestion?`, `improvements?`, `hashtags?`, `imageFeedback?`, `recommendedDate?`, `orderAdvice?`, `warnings?`, `confidence`), `createdAt`, `updatedAt?` |

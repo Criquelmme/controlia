@@ -105,6 +105,19 @@ export default function LoginScreen() {
                 onSubmitEditing={() => void submit()}
                 inputRef={passwordRef}
               />
+              <View style={styles.forgotRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/forgot-password',
+                      params: { email: email.trim() },
+                    })
+                  }>
+                  <Text style={styles.forgotLink}>¿Olvidaste tu contraseña?</Text>
+                </Pressable>
+              </View>
               <Button
                 label={busy ? 'Entrando…' : 'Iniciar sesión'}
                 onPress={() => void submit()}
@@ -182,6 +195,8 @@ const styles = StyleSheet.create({
     marginBottom: spacing.lg,
   },
   card: { gap: spacing.xs },
+  forgotRow: { alignItems: 'flex-end', marginBottom: spacing.xs },
+  forgotLink: { color: colors.primary, fontWeight: '700', fontSize: 13 },
   warning: {
     backgroundColor: colors.amberSoft,
     borderColor: colors.amber,

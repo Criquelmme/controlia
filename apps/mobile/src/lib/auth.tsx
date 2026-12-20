@@ -24,8 +24,11 @@ type AuthState = {
   verificationChannel: 'email' | 'whatsapp' | null;
   markVerified: () => Promise<void>;
   signIn: (email: string, password: string, captchaToken?: string) => Promise<void>;
+  requestPasswordReset: (email: string, captchaToken?: string) => Promise<void>;
   signOut: () => Promise<void>;
 };
+
+export const PASSWORD_RESET_REDIRECT = 'controlia://reset-password';
 
 const AuthContext = createContext<AuthState | null>(null);
 
@@ -131,6 +134,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const requestPasswordReset = useCallback(
+    async (email: string, captchaToken?: string) => {
+      if (!supabase) throw new Error('Configura Supabase antes de continuar.');
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: PASSWORD_RESET_REDIRECT,
+        ...(captchaToken ? { captchaToken } : {}),
+      });
+      if (error) {
+        if (/rate limit|too many|security/i.test(error.message)) {
+          throw new Error(
+            'Pediste demasiados correos. Espera unos minutos e intenta de nuevo.',
+          );
+        }
+        throw new Error('No pudimos enviar el correo de recuperación. Intenta nuevamente.');
+      }
+    },
+    [],
+  );
+
   const signOut = useCallback(async () => {
     if (supabase) await supabase.auth.signOut();
     await clearAssistantConfig();
@@ -147,6 +169,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       verificationChannel,
       markVerified,
       signIn,
+      requestPasswordReset,
       signOut,
     }),
     [
@@ -156,6 +179,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       verificationChannel,
       markVerified,
       signIn,
+      requestPasswordReset,
       signOut,
     ],
   );

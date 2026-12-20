@@ -5,6 +5,7 @@ import {
   MessageSquare,
   Package,
   Settings,
+  ShoppingCart,
   Store,
   Tags,
   TrendingUp,
@@ -56,6 +57,14 @@ export const MENU_SECTIONS: MenuSection[] = [
         icon: TrendingUp,
         route: '/sales',
         keywords: 'reportes ingresos historial',
+      },
+      {
+        key: 'purchases',
+        label: 'Compras',
+        hint: 'Proveedor, qué compraste y montos',
+        icon: ShoppingCart,
+        route: '/purchases',
+        keywords: 'compra compras realizada proveedor gasto monto pagado pendiente boleta factura',
       },
       {
         key: 'supply',

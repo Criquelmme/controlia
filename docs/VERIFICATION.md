@@ -70,6 +70,32 @@ que envíe el cliente: lo resuelven desde el correo de la cuenta o desde
   cambiar de método y cerrar sesión.
 - `/password`: primero exige el código enviado al número registrado y luego
   pide la nueva contraseña dos veces.
+- `/forgot-password`: desde el login ("¿Olvidaste tu contraseña?"), pide el
+  correo y solicita a Supabase el enlace de recuperación.
+- `/reset-password`: recibe el deep link `controlia://reset-password`, valida
+  los tokens de recuperación y permite guardar la nueva contraseña.
+
+## Recuperar contraseña desde el login
+
+1. En el login, "¿Olvidaste tu contraseña?" abre `/forgot-password`.
+2. La app llama `supabase.auth.resetPasswordForEmail(email, { redirectTo:
+   'controlia://reset-password' })`. Supabase envía el correo con su plantilla
+   de recuperación.
+3. Al abrir el enlace en el teléfono, Android abre Controlia en
+   `/reset-password`, la app crea una sesión temporal y pide la nueva
+   contraseña. Al guardarla se cierra la sesión y se vuelve al login.
+
+**Configuración obligatoria en Supabase (una vez):** Authentication → URL
+Configuration → **Redirect URLs**, agregar:
+
+```text
+controlia://reset-password
+```
+
+Sin esa URL en la lista, Supabase ignora el `redirectTo` y redirige al Site
+URL (por defecto `http://localhost:3000`), por lo que el enlace no vuelve a la
+app. También conviene revisar Authentication → Emails → Reset Password que la
+plantilla incluya `{{ .ConfirmationURL }}` (es la predeterminada).
 
 ## Variables de entorno de la API
 
